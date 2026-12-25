@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
+import { isWriterConflict } from '@/lib/reopenError'
 import { apiErrorMessage } from '@/api/client'
 import type { CodexDuplicateSessionGroup, CodexLocalSessionSummary, Machine, OpencodeLocalSessionSummary, PiLocalSessionSummary } from '@/types/api'
 import { CREATABLE_AGENT_FLAVORS, usesNativePermissionSelect, usesSharedPermissionModeState, getEffortRequestWireField, isEffortLaunchGatedBySelectedModel, getAgyModelChoices, splitAgyModelSelection, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
@@ -2276,7 +2277,7 @@ export function NewSession(props: {
             setIsImportingClaudeSession(false)
             setIsImportingCursorSession(false)
             haptic.notification('error')
-            setError(apiErrorMessage(e, 'Failed to create session'))
+            setError(isWriterConflict(e) ? t('chat.sendError.writerConflict') : apiErrorMessage(e, 'Failed to create session'))
         } finally {
             createInFlightRef.current = false
             setIsCreating(false)

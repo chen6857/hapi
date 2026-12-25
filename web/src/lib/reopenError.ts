@@ -1,5 +1,29 @@
 import { ApiError } from '@/api/client'
 
+type Translate = (key: string) => string
+
+// Older Hubs wrap Codex stderr in a resume_failed HTTP 500 response.
+// Match the writer diagnostic, never the status or generic resume failure alone.
+export function isWriterConflict(error: unknown): boolean {
+    if (!(error instanceof Error)) return false
+    const diagnostic = /\balready has an active writer\b/i
+    return diagnostic.test(error.message) || (error instanceof ApiError && diagnostic.test(error.body ?? ''))
+}
+
+export function classifySendError(error: unknown, t: Translate, archived: boolean) {
+    if (isWriterConflict(error)) {
+        return { message: t('chat.sendError.writerConflict'), code: 'writer_conflict' }
+    }
+    if (error instanceof ApiError && error.status === 409 && error.code === 'session_inactive') {
+        return {
+            message: t(archived ? 'chat.sendError.sessionArchived' : 'chat.sendError.sessionInactive'),
+            code: 'session_inactive'
+        }
+    }
+    const message = error instanceof Error && error.message ? error.message : t('chat.sendError.fallback')
+    return { message, code: null }
+}
+
 /**
  * Extract a human-readable message from a Reopen failure.
  *
@@ -8,7 +32,9 @@ import { ApiError } from '@/api/client'
  * body is `{ error, code? }`. Both shapes are surfaced verbatim; we fall back
  * to the raw `Error.message` when the body is unparseable or absent.
  */
-export function formatReopenError(error: unknown): string {
+export function formatReopenError(error: unknown, t?: Translate): string {
+    if (t && isWriterConflict(error)) return t('chat.sendError.writerConflict')
+    if (t && error instanceof ApiError && error.code === 'session_inactive') return t('chat.sendError.sessionInactive')
     const fallback = error instanceof Error ? error.message : 'Failed to reopen session'
 
     const body = error instanceof ApiError ? error.body : undefined

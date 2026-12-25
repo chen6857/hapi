@@ -53,6 +53,7 @@ import type { Suggestion, SuggestionRequestContext } from '@/hooks/useActiveSugg
 import { useSendMessage, type SendErrorInfo } from '@/hooks/mutations/useSendMessage'
 import type { ComposerSendError } from '@/components/AssistantChat/HappyComposer'
 import { ApiError } from '@/api/client'
+import { classifySendError, formatReopenError, isWriterConflict } from '@/lib/reopenError'
 import type { MessageDeliveryMode } from '@hapi/protocol'
 import { queryKeys } from '@/lib/query-keys'
 import { useAddToast } from '@/lib/toast-context'
@@ -406,30 +407,6 @@ function SessionsIndexPage() {
     return null
 }
 
-/**
- * Classify a thrown send error into a {message, code} pair the composer can
- * render.  `code` lets the consumer attach a recovery affordance (Reopen on
- * `session_inactive`) without re-inspecting the raw error.
- *
- * `request<T>` in the api client throws `ApiError` for !res.ok with `status`
- * and `code` parsed from the JSON body.  Older / non-JSON failures arrive as
- * plain `Error`; we surface those by their message verbatim, falling back to
- * a localized default when nothing usable is present (e.g. an aborted fetch
- * that resolved with no message).
- */
-function classifySendError(
-    error: unknown,
-    t: (key: string) => string,
-): { message: string; code: string | null } {
-    if (error instanceof ApiError && error.status === 409 && error.code === 'session_inactive') {
-        return { message: t('chat.sendError.sessionInactive'), code: 'session_inactive' }
-    }
-    if (error instanceof Error && error.message) {
-        return { message: error.message, code: null }
-    }
-    return { message: t('chat.sendError.fallback'), code: null }
-}
-
 function SessionPage() {
     const { api, titleSuggestionAvailable = false } = useAppContext()
     const { t } = useTranslation()
@@ -582,7 +559,14 @@ function SessionPage() {
                     )
                 }
             } catch (err) {
-                const message = err instanceof Error ? err.message : t('dialog.error.default')
+                const message = formatReopenError(err, t)
+                if (isWriterConflict(err)) {
+                    setSendErrors(prev => {
+                        const current = prev[errorSessionId]
+                        if (!current || current.code !== 'session_inactive') return prev
+                        return { ...prev, [errorSessionId]: { ...current, message, code: 'writer_conflict' } }
+                    })
+                }
                 addToast({
                     title: t('resume.failed.title'),
                     body: message,
@@ -622,7 +606,7 @@ function SessionPage() {
             deliveryMode: rawSendError.deliveryMode,
             mutationStarted: rawSendError.mutationStarted,
             restoreSuppressed: rawSendError.restoreSuppressed,
-            action: rawSendError.code === 'session_inactive' && canOfferInactiveReopen
+            action: (rawSendError.code === 'session_inactive' || rawSendError.code === 'writer_conflict') && canOfferInactiveReopen
                 ? {
                     label: t('chat.sendError.sessionInactive.action'),
                     onClick: () => reopenFromErrorAffordance(sessionId),
@@ -661,13 +645,14 @@ function SessionPage() {
             if (resolvedSessionRef.current?.source === currentSessionId) {
                 resolvedSessionRef.current = null
             }
-            const message = error instanceof Error ? error.message : t('dialog.error.default')
+            const message = formatReopenError(error, t)
             addToast({
                 title: t('resume.failed.title'),
                 body: message,
                 sessionId: currentSessionId,
                 url: ''
             })
+            if (isWriterConflict(error)) throw error
             throw new ApiError(
                 t('chat.sendError.sessionInactive'),
                 409,
@@ -747,7 +732,9 @@ function SessionPage() {
         },
         onError: (info: SendErrorInfo) => {
             sendErrorIdRef.current += 1
-            const { message, code } = classifySendError(info.error, t)
+            const archived = session?.id === info.sessionId && !session.active
+                && session.metadata?.lifecycleState === 'archived'
+            const { message, code } = classifySendError(info.error, t, archived)
             setSendErrors((prev) => ({
                 ...prev,
                 [info.sessionId]: {

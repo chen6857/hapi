@@ -2366,7 +2366,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 )
             }
         } catch (error) {
-            onError(formatReopenError(error))
+            onError(formatReopenError(error, t))
         }
     }
 
