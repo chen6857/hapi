@@ -78,6 +78,7 @@ Source: `hub/src/web/routes/sessions.ts`; request schemas in `shared/src/apiType
 |---|---|---|
 | `POST /api/sessions/:id/resume` | `{permissionMode?}` (`ResumeSessionRequestSchema`) | `{type: 'success', sessionId}` |
 | `POST /api/sessions/:id/reopen` | `{}` | `{ok: true, sessionId, resumed: boolean, cursorSessionProtocol?}` (`ReopenSessionResponseSchema`); `422 {error, missing[]}` if metadata is incomplete |
+| `POST /api/sessions/:id/disconnect` | `{generation}` from `metadata.capabilities.codexDisconnectGeneration` on an active session | Custom Web build. Returns `{ok: true}` after dedicated Codex engine shutdown without archive. Refresh status on conflict or unconfirmed exit. Never fall back to archive. |
 | `POST /api/sessions/:id/abort` | `{}` | `{ok: true}` (active sessions only) |
 | `POST /api/sessions/:id/archive` | `{}` | `{ok: true}` or `{ok: true, alreadyArchived: true}`; 409 for a plain inactive session; unconfirmed Runner cleanup returns 409 `archive-cleanup-unconfirmed` or 503 `archive-cleanup-unavailable` / `archive-cleanup-timeout` |
 | `DELETE /api/sessions/:id` | — | `{ok: true}`; 409 while active (archive first) |

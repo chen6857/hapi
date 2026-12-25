@@ -308,7 +308,7 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1')('installed Code
         let ready!: (value: import('./runtime').RuntimeReady) => void;
         const readiness = new Promise<import('./runtime').RuntimeReady>(resolve => { ready = resolve; });
         const abort = new AbortController();
-        const running = runSharedRuntime({ workingDirectory: cwd }, ready, abort.signal);
+        const running = runSharedRuntime({ workingDirectory: cwd, startedBy: 'runner' }, ready, abort.signal);
         const clients: CodexAppServerClient[] = [];
         let roots: string[] = [];
         try {
@@ -331,6 +331,11 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1')('installed Code
             const next = String(record(newResponse.thread).id); roots.push(next);
             expect(next).not.toBe(initial); expect(state.sessions.size).toBe(2);
             const nextSession = [...state.sessions.values()].find(session => session.metadata.codexSessionId === next)!;
+            const disconnect = web.rpc.get(RPC_METHODS.DisconnectCodex)!;
+            const generation = web.metadata.capabilities?.codexDisconnectGeneration;
+            expect(generation).toBe(runtime.id);
+            expect(await disconnect({ generation })).toBe(false);
+            expect(nextSession.dead).toBe(false);
             expect(web.metadata.codexSessionId).toBe(initial);
             expect(process.env.HAPI_SESSION_ID).toBe('parent-must-not-leak');
             // A thread created through the gateway (native /new) is fresh: the
@@ -349,8 +354,18 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1')('installed Code
                 expect(usageModels).toContain('second-mock');
             }, { timeout: 15_000 });
             await first.disconnect(); expect(web.dead).toBe(false);
-            await second.request('thread/archive', { threadId: initial }); roots = [];
+            await second.disconnect();
+            expect(await disconnect({ generation: 'stale' })).toBe(false);
+            await vi.waitFor(async () => expect(await disconnect({ generation })).toBe(true), { timeout: 5_000 });
+            roots = [];
             await running;
+            expect(web.dead).toBe(true);
+            expect(web.metadata.lifecycleState).not.toBe('archived');
+            expect(runtime.sessions[sessionId].active).toBe(false);
+            expect(isProcessAlive(runtime.serverPid!)).toBe(false);
+            const files = await import('node:fs/promises');
+            expect(await files.stat(join(ch, 'thread-writer-locks', initial + '.lock')).catch(() => null)).toBeNull();
+            expect((await files.readdir(join(ch, 'sessions'), { recursive: true })).some(file => file.includes(initial))).toBe(true);
         } finally {
             for (const threadId of roots) {
                 await clients.at(-1)?.request('thread/archive', { threadId }).catch(() => {});

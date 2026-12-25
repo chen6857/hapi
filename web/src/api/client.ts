@@ -1134,6 +1134,13 @@ export class ApiClient {
         )
     }
 
+    async disconnectCodex(sessionId: string, generation: string): Promise<void> {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/disconnect`, {
+            method: 'POST',
+            body: JSON.stringify({ generation })
+        })
+    }
+
     async archiveSession(sessionId: string): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, {
             method: 'POST',

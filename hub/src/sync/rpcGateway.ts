@@ -205,6 +205,10 @@ export class RpcGateway {
         assertPermissionResponseAccepted(response, requestId)
     }
 
+    async disconnectCodex(sessionId: string, generation: string): Promise<boolean> {
+        return (await this.sessionRpc(sessionId, RPC_METHODS.DisconnectCodex, { generation })) === true
+    }
+
     async abortSession(sessionId: string): Promise<void> {
         await this.sessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted via Telegram Bot' })
     }

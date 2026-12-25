@@ -65,6 +65,7 @@ function createApp(session: Session, opts?: {
     listSlashCommands?: SyncEngine['listSlashCommands']
     getSessionExport?: (sessionId: string, session: Session, options?: { force?: boolean }) => unknown
     sessionExists?: boolean
+    disconnectCodex?: (sessionId: string, generation: string) => Promise<boolean>
     archiveSession?: (sessionId: string) => Promise<void>
     acknowledgeModelError?: (sessionId: string, eventId: string) => Promise<void>
     getCursorChatStoreStatus?: SyncEngine['getCursorChatStoreStatus']
@@ -184,6 +185,7 @@ function createApp(session: Session, opts?: {
             type: 'success' as const,
             status: { onDisk: true, store: 'acp' as const }
         })),
+        disconnectCodex: opts?.disconnectCodex,
         archiveSession: archiveSessionMock,
         setSessionExternalRefs: opts?.setSessionExternalRefs ?? (async () => {}),
         mutateSessionExternalRefs: opts?.mutateSessionExternalRefs ?? (async (_sessionId, mutate) => mutate([])),
@@ -2117,6 +2119,22 @@ describe('sessions routes', () => {
                 { name: 'project-only', source: 'project', content: 'Project prompt' }
             ]
         })
+    })
+
+    it('disconnects only the requested live generation without calling archive', async () => {
+        const calls: string[] = []
+        const { app } = createApp(createSession({ metadata: {
+            path: '/tmp/project', host: 'localhost', flavor: 'codex', capabilities: { codexDisconnectGeneration: 'current' }
+        } }), {
+            disconnectCodex: async (id, generation) => { calls.push(id, generation); return true },
+            archiveSession: async () => { calls.push('archive') }
+        })
+        const send = (generation: string) => app.request('/api/sessions/session-1/disconnect', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ generation })
+        })
+        expect((await send('stale')).status).toBe(409)
+        expect((await send('current')).status).toBe(200)
+        expect(calls).toEqual(['session-1', 'current'])
     })
 
     // tiann/hapi#916: archive endpoint must be idempotent for already-archived

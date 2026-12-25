@@ -3444,6 +3444,17 @@ export class SyncEngine {
         await this.rpcGateway.denyPermission(sessionId, requestId, decision)
     }
 
+    async disconnectCodex(sessionId: string, generation: string): Promise<boolean> {
+        const session = this.getSession(sessionId)
+        if (!session?.active || session.metadata?.flavor !== 'codex'
+            || session.metadata.capabilities?.codexDisconnectGeneration !== generation
+            || this.archiveRequests.has(sessionId) || this.historyActionsInFlight.has(sessionId)
+            || session.thinking || session.derivedToolWork || session.backgroundTaskCount
+            || Object.keys(session.agentState?.requests ?? {}).length
+            || this.store.messages.getUninvokedLocalMessages(sessionId).length) return false
+        return this.rpcGateway.disconnectCodex(sessionId, generation)
+    }
+
     async abortSession(sessionId: string): Promise<void> {
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         await this.rpcGateway.abortSession(sessionId)

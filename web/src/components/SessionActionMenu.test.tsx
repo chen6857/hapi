@@ -45,6 +45,21 @@ beforeEach(() => {
     platformState.isTelegram = false
 })
 
+it('disconnects through a separate action and never invokes archive', () => {
+    const onDisconnect = vi.fn()
+    const { props } = renderMenu({ sessionActive: true, onDisconnect })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect session' }))
+    expect(onDisconnect).toHaveBeenCalledOnce()
+    expect(props.onArchive).not.toHaveBeenCalled()
+})
+
+it('hides disconnect for unsupported or inactive sessions', () => {
+    renderMenu({ sessionActive: true })
+    expect(screen.queryByRole('menuitem', { name: 'Disconnect session' })).toBeNull()
+    renderMenu({ sessionActive: false, onDisconnect: vi.fn() })
+    expect(screen.queryByRole('menuitem', { name: 'Disconnect session' })).toBeNull()
+})
+
 it('offers archive on a disconnected live lifecycle without hiding inactive-row actions', () => {
     const { props } = renderMenu({ sessionActive: false, canArchive: true })
     expect(screen.getByRole('menuitem', { name: 'Reopen' })).toBeInTheDocument()

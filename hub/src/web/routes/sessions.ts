@@ -1088,6 +1088,26 @@ export function createSessionsRoutes(
         }
     })
 
+    app.post('/sessions/:id/disconnect', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const target = requireSessionFromParam(c, engine, { requireActive: true })
+        if (target instanceof Response) return target
+        const body = await c.req.json().catch(() => null)
+        const generation = target.session.metadata?.capabilities?.codexDisconnectGeneration
+        if (!generation || generation !== body?.generation || target.session.metadata?.flavor !== 'codex') {
+            return c.json({ error: 'Refresh the session before disconnecting' }, 409)
+        }
+        try {
+            if (!await engine.disconnectCodex(target.sessionId, generation)) {
+                return c.json({ error: 'Session busy, shared, or changed' }, 409)
+            }
+            return c.json({ ok: true })
+        } catch {
+            return c.json({ error: 'Disconnect could not be confirmed' }, 503)
+        }
+    })
+
     app.post('/sessions/:id/abort', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {

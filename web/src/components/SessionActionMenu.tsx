@@ -86,6 +86,7 @@ type SessionActionMenuProps = {
     onMarkUnblocked?: () => void
     onSyncCodex?: () => void
     onSyncPi?: () => void
+    onDisconnect?: () => void
     onArchive: () => void
     /** Present on a group leader whose group still has sessions to archive. */
     onDissolveGroup?: () => void
@@ -606,6 +607,19 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <ArchiveIcon className="h-[18px] w-[18px] text-red-500" />
                         {t('sessions.members.dissolve')}
+                    </button>
+                ) : null}
+                {sessionActive && props.onDisconnect ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={baseItemClassName}
+                        onClick={() => { onClose(); props.onDisconnect?.() }}
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path d="M10 4H4v16h6M8 12h13m-5-5 5 5-5 5" />
+                        </svg>
+                        {t('session.action.disconnect')}
                     </button>
                 ) : null}
                 {canArchive ? (

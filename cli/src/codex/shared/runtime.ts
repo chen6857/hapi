@@ -113,6 +113,8 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
         })().finally(() => { reconnectingControl = false; });
     };
 
+    // Keep the session RPC transport alive until the engine has actually exited.
+    let reportDisconnect: ((stopped: boolean) => void) | undefined;
     const shutdown = (error?: unknown): Promise<void> => {
         if (shutdownPromise) return shutdownPromise;
         stopping = true; failure = error;
@@ -141,15 +143,29 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
             for (const binding of Object.values(runtime.sessions)) binding.active = false;
             runtime.pendingCreations = [];
             await persist();
+            reportDisconnect?.(true);
         })().catch(error => {
+            reportDisconnect?.(false);
             failure ??= error;
             logger.debug('[Codex shared] shutdown', error);
         }).finally(async () => {
+            // As in end(), allow the acknowledgement to leave before closing the Hub socket.
+            if (reportDisconnect) await new Promise(resolve => setTimeout(resolve, 200));
             await Promise.allSettled([...prepared].map(root => root.close(ending.has(root))));
             await rm(sockets, { recursive: true, force: true }).catch(error => logger.debug('[Codex shared] socket cleanup', error));
             finish();
         });
         return shutdownPromise;
+    };
+    const disconnect = async (root: SharedCodexRoot): Promise<boolean> => {
+        // The engine owns every root. Check and close admission in the same JS tick.
+        if (stopping || reconnectingControl || roots.size !== 1 || roots.get(root.threadId) !== root
+            || prepared.size !== 1 || reservations.size || operations.size || ending.has(root)
+            || runtime.pendingCreations?.length || !server || server.exitCode !== null || server.signalCode !== null) return false;
+        return new Promise<boolean>(resolve => {
+            reportDisconnect = resolve;
+            void shutdown();
+        });
     };
     const end = async (root: SharedCodexRoot, nativeArchive = true): Promise<void> => {
         if (!roots.has(root.threadId) || ending.has(root)) return;
@@ -198,7 +214,8 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
                 agentState: { controlledByUser: false },
             });
         const root = new SharedCodexRoot(bootstrap, { directory: join(runtimeDirectory(), 'queues'), generation: id, endpoint: upstream, token: upstreamToken,
-            settingsFor: threadId => nativeSettings.get(threadId), create, end });
+            settingsFor: threadId => nativeSettings.get(threadId), create, end,
+            disconnect: options.startedBy === 'runner' ? disconnect : undefined });
         prepared.add(root);
         try { assertRunning(); await root.prepare(); assertRunning(); return root; }
         catch (error) { await root.close(!stopping && !existingSessionId); prepared.delete(root); throw error; }

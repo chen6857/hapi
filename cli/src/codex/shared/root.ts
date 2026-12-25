@@ -34,6 +34,7 @@ type RuntimeSettings = NonNullable<Parameters<ApiSessionClient['keepAlive']>[2]>
 export type RootHost = {
     directory: string; generation: string; endpoint: string; token?: string;
     attached?: boolean;
+    disconnect?(root: SharedCodexRoot): Promise<boolean>;
     beforeSubscribe?(threadId: string): Promise<void>;
     validateHistory?(threadId: string, thread: unknown): Promise<void>;
     settingsFor(threadId: string): Record<string, unknown> | undefined;
@@ -303,6 +304,7 @@ export class SharedCodexRoot {
             (threadId, item) => this.asyncQuestions.observeItem(threadId, item));
         this.session.updateMetadata(metadata => ({ ...withNativeSessionId(metadata, 'codex', threadId), capabilities: {
             ...metadata.capabilities, concurrentClients: true, terminal: !this.host.attached,
+            codexDisconnectGeneration: this.host.disconnect ? this.host.generation : undefined,
             // In-place rewind needs a native + hub commit barrier. Do not
             // advertise a destructive operation we cannot make atomic yet.
             conversationHistory: { forkCurrent: !this.host.attached, forkAtMessage: !this.host.attached, forkLatestCompleted: false, rewindToMessage: false, forkPreview: true }
@@ -773,6 +775,18 @@ export class SharedCodexRoot {
             const turnId = this.currentTurn;
             if (turnId) await this.client.request('turn/interrupt', { threadId: this.threadId, turnId });
         });
+        // Do not add this handler to controls: shutdown drains that set before closing the engine.
+        const disconnect = this.host.disconnect;
+        if (disconnect && !this.host.attached) {
+            this.session.rpcHandlerManager.registerHandler(RPC_METHODS.DisconnectCodex, async (raw: unknown) => {
+                const unavailable = () => this.closed || this.stopping || this.reconnecting || !this.client.isInitialized()
+                    || this.currentTurn || this.controls.size || this.submittingPlan;
+                if (record(raw).generation !== this.host.generation || unavailable()) return false;
+                await this.refresh();
+                if (unavailable()) return false;
+                return disconnect(this);
+            });
+        }
         rpc.registerHandler(RPC_METHODS.KillSession, async () => { await this.host.end(this); return { success: true }; });
         // #1911 C2 / AC6: Codex owns KillSession here and never calls
         // registerKillSessionHandler — still must EXIT on hub-archived metadata

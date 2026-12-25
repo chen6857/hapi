@@ -154,6 +154,7 @@ external runtimes, and manual attachment still requires a compatible endpoint.
   the message. The Runner must have access to the same native store (`CODEX_HOME`)
   and credentials. No new background Codex daemon or handoff path, and no attempt
   to serialize/recreate an arbitrary terminal environment.
+- **Disconnect session** (custom Web build): In a Runner-started Codex conversation, open the top-right menu and confirm **Disconnect session**. Wait for an idle turn and clear pending approvals and queued messages first. The Runner closes the dedicated engine without archiving the native thread. Reopen the original thread in Codex Desktop or retry there to take over. Wait for Desktop to release it before sending from HAPI again. Shared engines with sibling roots refuse disconnect. A terminal-owned execution still uses its original terminal to exit. Both Hub and Runner need the custom build and existing workers must be replaced before they advertise the action.
 - **Stop**: interrupt the current turn; retain the thread and native queue.
 - **End session**: archive that root and its descendants. Sibling roots keep working.
 - `/new`, `/clear`: create a new root/HAPI session. Other clients remain on the old root.
