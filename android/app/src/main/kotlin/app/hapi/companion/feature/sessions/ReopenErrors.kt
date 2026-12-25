@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.sessions
 
+import app.hapi.companion.R
 import app.hapi.data.api.ApiError
 import app.hapi.protocol.wire.arrayOrNull
 import app.hapi.protocol.wire.objOrNull
@@ -26,4 +27,17 @@ fun formatReopenError(error: Exception): String? {
     val message = parsed["error"].stringOrNull ?: return fallback
     val missing = parsed["missing"].arrayOrNull?.mapNotNull { it.stringOrNull }.orEmpty()
     return if (missing.isEmpty()) message else "$message (missing: ${missing.joinToString(", ")})"
+}
+
+/** A generic resume_failed or HTTP 500 alone is not a lock conflict. */
+internal fun sessionErrorHint(error: Exception, archived: Boolean = false): Int? {
+    val api = error as? ApiError
+    val conflict = Regex("""\balready has an active writer\b""", RegexOption.IGNORE_CASE)
+    return when {
+        conflict.containsMatchIn(error.message.orEmpty()) || conflict.containsMatchIn(api?.body.orEmpty()) ->
+            R.string.chat_writer_conflict
+        api?.code == "session_inactive" ->
+            if (archived) R.string.chat_session_archived else R.string.chat_session_offline
+        else -> null
+    }
 }

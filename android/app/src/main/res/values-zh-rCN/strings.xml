@@ -1096,4 +1096,13 @@
     <string name="chat_warning_older_load_failed">加载历史消息失败，请点按重试</string>
     <string name="chat_warning_sync_failed">消息同步失败，请稍后重试</string>
     <string name="chat_attachment_uploading_percent">上传中 %1$d%%</string>
+    <string name="chat_disconnect">断开会话</string>
+    <string name="chat_disconnect_confirm">断开「%1$s」并释放写入锁？聊天记录会保留，Codex 桌面版不会归档。</string>
+    <string name="chat_disconnect_busy">请等待任务和审批结束</string>
+    <string name="chat_disconnect_blocked">会话正忙、与其他会话共用进程或状态已变化。请刷新后重试。</string>
+    <string name="chat_disconnect_unknown">未能确认是否断开，请先检查会话状态。</string>
+    <string name="chat_disconnect_done">已收到断开确认，聊天记录已保留。</string>
+    <string name="chat_writer_conflict">其他客户端持有此会话的写入锁。请先在那边释放，再重试。</string>
+    <string name="chat_session_offline">会话已离线，请重新连接后再试。</string>
+    <string name="chat_session_archived">会话已归档，请重新打开后再发送。</string>
 </resources>

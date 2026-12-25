@@ -1110,4 +1110,13 @@
     <string name="chat_warning_older_load_failed">Не удалось загрузить старые сообщения. Нажмите для повтора.</string>
     <string name="chat_warning_sync_failed">Не удалось синхронизировать сообщения. Нажмите для повтора.</string>
     <string name="chat_attachment_uploading_percent">Загрузка %1$d%%</string>
+    <string name="chat_disconnect">Отключить сеанс</string>
+    <string name="chat_disconnect_confirm">Отключить «%1$s» и освободить блокировку записи? История сохранится без архивации.</string>
+    <string name="chat_disconnect_busy">Дождитесь завершения задач и подтверждений.</string>
+    <string name="chat_disconnect_blocked">Сеанс занят, использует общий процесс или изменился. Обновите данные.</string>
+    <string name="chat_disconnect_unknown">Отключение не подтверждено. Проверьте состояние сеанса.</string>
+    <string name="chat_disconnect_done">Отключение принято. История сохранена.</string>
+    <string name="chat_writer_conflict">Освободите блокировку записи в другом клиенте и повторите попытку.</string>
+    <string name="chat_session_offline">Сеанс не в сети. Подключитесь повторно.</string>
+    <string name="chat_session_archived">Сеанс в архиве. Откройте его снова.</string>
 </resources>

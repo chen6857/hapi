@@ -198,6 +198,11 @@ internal open class FakeMessagesApi : ChatSessionApi {
         app.hapi.protocol.wire.HubSettingsResponse()
     override suspend fun setSessionTranslateInput(sessionId: String, enabled: Boolean) {}
 
+    val disconnectCalls = mutableListOf<Pair<String, String>>()
+    override suspend fun disconnectCodex(sessionId: String, generation: String) {
+        disconnectCalls += sessionId to generation
+    }
+
     override suspend fun resumeSession(sessionId: String, permissionMode: String?): ResumeSessionResponse =
         ResumeSessionResponse(sessionId = sessionId)
     override suspend fun getCursorChatStoreStatus(sessionId: String): app.hapi.protocol.wire.CursorChatStoreStatus =

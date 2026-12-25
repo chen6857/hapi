@@ -742,7 +742,7 @@ class SessionListViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _errors.tryEmit(SessionListError.ReopenFailed(sessionId, formatReopenError(error)))
+                _errors.tryEmit(SessionListError.ReopenFailed(sessionId, formatReopenError(error), sessionErrorHint(error)))
             }
         }
     }
@@ -997,7 +997,7 @@ sealed interface SessionListError {
         /** `DELETE` answered 409 — session still active; UI shows the archive-first wording. */
         val stillActive: Boolean = false,
     ) : SessionListError
-    data class ReopenFailed(override val sessionId: String, override val message: String?) : SessionListError
+    data class ReopenFailed(override val sessionId: String, override val message: String?, val hint: Int? = null) : SessionListError
 
     data class MarkReadFailed(override val sessionId: String, override val message: String?) : SessionListError
 

@@ -132,6 +132,7 @@ data class SessionCapabilities(
     val concurrentClients: Boolean? = null,
     val terminal: Boolean? = null,
     val conversationHistory: ConversationHistoryCapabilities? = null,
+    val codexDisconnectGeneration: String? = null,
 )
 
 /** `ConversationHistoryCapabilitiesSchema` — all flags gate with `== true`. */

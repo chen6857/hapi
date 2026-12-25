@@ -29,6 +29,8 @@ import app.hapi.protocol.chat.AggregatedAssistantMeta
 import app.hapi.companion.feature.home.GlobalConnectionNotice
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.sessions.CursorReopenGate
+import app.hapi.companion.R
+import app.hapi.companion.feature.sessions.sessionErrorHint
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.companion.feature.newsession.CursorModels
 import app.hapi.companion.feature.sessions.inactiveSessionCanResume
@@ -385,6 +387,7 @@ sealed interface ChatNotice {
     /** A promote-to-composer fetch is still loading the entry's attachments — Send waits. */
     data object PromotedAttachmentsLoading : ChatNotice
     data object ResumeFailed : ChatNotice
+    data class SessionHint(val resource: Int) : ChatNotice
     data object QueuedEditKeptDraft : ChatNotice
     data object QueuedEditScheduleDropped : ChatNotice
     data object ScheduleAttachmentConflict : ChatNotice
@@ -893,6 +896,10 @@ class ChatViewModel(
 
     private val slashFetch = MutableStateFlow<SlashFetch>(SlashFetch.Idle)
     private val sessionOpPending = MutableStateFlow(false)
+    val disconnectTarget = combine(sessionStore.sessionDetail(sessionId), sessionOpPending, sendInFlight) {
+        detail, pending, sending ->
+        detail?.disconnectTarget()?.let { it.copy(busy = it.busy || pending || sending) }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(), null)
     private val translateTogglePending = AtomicBoolean(false)
     /** Cleared by a failed read so [retry] or the next SSE connect asks again. */
     private val featuresRequested = AtomicBoolean(false)
@@ -2223,7 +2230,7 @@ class ChatViewModel(
      * cleared with the draft once the send consumes it.
      */
     fun sendMessage(steer: Boolean? = null) {
-        if (sendInFlight.value || importingShare.value) return
+        if (sendInFlight.value || sessionOpPending.value || importingShare.value) return
         if (attachments.hasUnsettled()) {
             _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
             return
@@ -2315,7 +2322,7 @@ class ChatViewModel(
 
     /** Tap-to-retry on a failed optimistic row: re-fires the send with the same localId. */
     fun retryFailedMessage(localId: String) {
-        if (sendInFlight.value) return
+        if (sendInFlight.value || sessionOpPending.value) return
         scope.launch {
             val store = awaitWindowStore()
             val row = store.state.value.messages
@@ -2399,9 +2406,12 @@ class ChatViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                if (error.isSessionInactive()) {
+                val hint = sessionErrorHint(error, currentDetail()?.metadata?.lifecycleState == "archived")
+                if (error.isSessionInactive() && hint != R.string.chat_writer_conflict &&
+                    hint != R.string.chat_session_archived) {
                     resumeAndRetry(store, request, localId)
                 } else {
+                    if (hint != null) _events.tryEmit(ChatEvent.Notice(ChatNotice.SessionHint(hint)))
                     store.updateStatus(localId, MessageStatus.Failed)
                     false
                 }
@@ -2451,7 +2461,8 @@ class ChatViewModel(
             throw cancellation
         } catch (error: Exception) {
             store.updateStatus(localId, MessageStatus.Failed)
-            _events.tryEmit(ChatEvent.Notice(ChatNotice.ResumeFailed))
+            val hint = sessionErrorHint(error, detail?.metadata?.lifecycleState == "archived")
+            _events.tryEmit(ChatEvent.Notice(hint?.let { ChatNotice.SessionHint(it) } ?: ChatNotice.ResumeFailed))
             return false
         }
 
@@ -2481,6 +2492,7 @@ class ChatViewModel(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
+            sessionErrorHint(error)?.let { _events.tryEmit(ChatEvent.Notice(ChatNotice.SessionHint(it))) }
             targetStore.updateStatus(localId, MessageStatus.Failed)
         }
         if (targetSessionId != sessionId) {
@@ -2600,6 +2612,44 @@ class ChatViewModel(
         }
     }
 
+    fun disconnectSession(expected: DisconnectTarget) {
+        if (!sessionOpPending.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val current = currentDetail()?.disconnectTarget()
+                if (current != expected || expected.busy || expected.id != sessionId ||
+                    sendInFlight.value || queuedOpPending.value ||
+                    windowStore.value?.state?.value?.messages?.any { it.isQueuedForInvocation } == true
+                ) {
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.SessionHint(R.string.chat_disconnect_blocked)))
+                    return@launch
+                }
+                val hint = try {
+                    api.disconnectCodex(sessionId, expected.generation)
+                    R.string.chat_disconnect_done
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    sessionErrorHint(error) ?: if (error is ApiError && error.status == 409) {
+                        R.string.chat_disconnect_blocked
+                    } else R.string.chat_disconnect_unknown
+                }
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.SessionHint(hint)))
+                // Reconcile with the Hub. Never archive, delete, retry or force a new generation offline.
+                sessionStore.scheduleRefresh()
+                try {
+                    sessionStore.loadSessionDetail(sessionId)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // SSE or the next refresh will reconcile an unavailable detail endpoint.
+                }
+            } finally {
+                sessionOpPending.value = false
+            }
+        }
+    }
+
     /** `DELETE /sessions/:id` — [ChatEvent.SessionDeleted] on success; 409 while active. */
     fun deleteSession() {
         if (!sessionOpPending.compareAndSet(expect = false, update = true)) return
@@ -2641,7 +2691,9 @@ class ChatViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _events.tryEmit(ChatEvent.Notice(ChatNotice.ReopenFailed(formatReopenError(error))))
+                val notice = sessionErrorHint(error)?.let { ChatNotice.SessionHint(it) }
+                    ?: ChatNotice.ReopenFailed(formatReopenError(error))
+                _events.tryEmit(ChatEvent.Notice(notice))
             } finally {
                 sessionOpPending.value = false
             }
@@ -3984,4 +4036,15 @@ class ChatViewModel(
                     } == true
                 )
     }
+}
+
+data class DisconnectTarget(val id: String, val generation: String, val busy: Boolean)
+
+internal fun Session.disconnectTarget(): DisconnectTarget? {
+    if (!active || metadata?.flavor != "codex" || metadata?.lifecycleState == "archived") return null
+    val generation = metadata?.capabilities?.codexDisconnectGeneration?.takeIf { it.isNotBlank() } ?: return null
+    return DisconnectTarget(
+        id, generation, thinking || derivedToolWork == true || (backgroundTaskCount ?: 0) > 0 ||
+            !agentState?.requests.isNullOrEmpty(),
+    )
 }

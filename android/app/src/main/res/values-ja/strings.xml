@@ -1096,4 +1096,13 @@
     <string name="chat_warning_older_load_failed">過去のメッセージの読み込みに失敗しました。タップして再試行してください。</string>
     <string name="chat_warning_sync_failed">メッセージの同期に失敗しました。タップして再試行してください。</string>
     <string name="chat_attachment_uploading_percent">アップロード中 %1$d%%</string>
+    <string name="chat_disconnect">セッションを切断</string>
+    <string name="chat_disconnect_confirm">「%1$s」を切断して書き込みロックを解除しますか？履歴は残り、アーカイブされません。</string>
+    <string name="chat_disconnect_busy">タスクと承認の完了をお待ちください。</string>
+    <string name="chat_disconnect_blocked">処理中、共有中、または状態が変わりました。更新して再試行してください。</string>
+    <string name="chat_disconnect_unknown">切断を確認できません。状態を確認してください。</string>
+    <string name="chat_disconnect_done">切断が受理されました。履歴は保持されます。</string>
+    <string name="chat_writer_conflict">他のクライアントで書き込みロックを解除して再試行してください。</string>
+    <string name="chat_session_offline">オフラインです。再接続してください。</string>
+    <string name="chat_session_archived">アーカイブ済みです。再度開いてください。</string>
 </resources>

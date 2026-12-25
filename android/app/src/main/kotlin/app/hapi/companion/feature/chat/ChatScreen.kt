@@ -179,6 +179,8 @@ internal fun ChatScreen(
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
     var configSheetOpen by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
+    val disconnectTarget by viewModel.disconnectTarget.collectAsState()
+    var confirmDisconnect by remember(viewModel) { mutableStateOf<DisconnectTarget?>(null) }
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var messageInfoBlock by remember { mutableStateOf<VisibleChatBlock?>(null) }
     // Web terminalVisible (SessionChat state): survives rotation, resets on a
@@ -474,6 +476,8 @@ internal fun ChatScreen(
                         } else {
                             null
                         },
+                        disconnect = disconnectTarget,
+                        onDisconnect = { confirmDisconnect = it },
                         onReopen = viewModel::reopenSession,
                         reopenDisabledReason = reopenDisabledReason,
                         reopenHint = reopenHint,
@@ -691,6 +695,26 @@ internal fun ChatScreen(
             onDismiss = { renameDialogOpen = false },
         )
     }
+    confirmDisconnect?.let { target ->
+        val valid = disconnectTarget == target && !target.busy
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDisconnect = null },
+            title = { Text(stringResource(R.string.chat_disconnect)) },
+            text = {
+                Text(if (valid) stringResource(R.string.chat_disconnect_confirm, state.header.title)
+                     else stringResource(R.string.chat_disconnect_blocked))
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    confirmDisconnect = null
+                    viewModel.disconnectSession(target)
+                }) { Text(stringResource(R.string.chat_disconnect)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDisconnect = null }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
     if (deleteDialogOpen) {
         DeleteSessionDialog(
             sessionTitle = state.header.title,
@@ -762,6 +786,8 @@ internal fun ChatScreen(
  */
 @Composable
 private fun SessionOverflowMenu(
+    disconnect: DisconnectTarget?,
+    onDisconnect: (DisconnectTarget) -> Unit,
     active: Boolean,
     onRename: () -> Unit,
     onReopen: () -> Unit,
@@ -889,6 +915,23 @@ private fun SessionOverflowMenu(
                 onClick = {
                     open = false
                     onParkDraft()
+                },
+            )
+        }
+        if (active && disconnect != null) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(stringResource(R.string.chat_disconnect))
+                        if (disconnect.busy) {
+                            Text(stringResource(R.string.chat_disconnect_busy), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                enabled = !disconnect.busy,
+                onClick = {
+                    open = false
+                    onDisconnect(disconnect)
                 },
             )
         }
@@ -1098,6 +1141,7 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     ChatNotice.AttachmentsUploading -> context.getString(R.string.chat_notice_attachments_uploading)
     ChatNotice.PromotedAttachmentsLoading ->
         context.getString(R.string.chat_notice_promoted_attachments_loading)
+    is ChatNotice.SessionHint -> context.getString(notice.resource)
     ChatNotice.ResumeFailed -> context.getString(R.string.chat_notice_resume_failed)
     ChatNotice.QueuedEditKeptDraft -> context.getString(R.string.chat_notice_edit_kept_draft)
     ChatNotice.QueuedEditScheduleDropped -> context.getString(R.string.chat_notice_edit_schedule_dropped)

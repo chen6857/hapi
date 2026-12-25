@@ -301,6 +301,11 @@ private class RecordingChatApi : ChatSessionApi {
         planFailures.removeFirstOrNull()?.let { throw it }
     }
 
+    val disconnectCalls = mutableListOf<Pair<String, String>>()
+    override suspend fun disconnectCodex(sessionId: String, generation: String) {
+        disconnectCalls += sessionId to generation
+    }
+
     override suspend fun resumeSession(sessionId: String, permissionMode: String?): ResumeSessionResponse {
         resumeCalls.value = resumeCalls.value + (sessionId to permissionMode)
         return resumeResult ?: throw RuntimeException("resume not scripted")
@@ -646,6 +651,68 @@ private class InteractionHarness(
 // ------------------------------------------------------------------ tests --
 
 class ChatViewModelInteractionTest {
+    private fun disconnectDetail(): Session {
+        val row = detail(flavor = "codex")
+        return row.copy(metadata = row.metadata!!.copy(capabilities =
+            app.hapi.protocol.wire.SessionCapabilities(codexDisconnectGeneration = "gen-1")))
+    }
+
+    @Test fun disconnectOnlyForActiveCapableCodex() {
+        val row = disconnectDetail()
+        assertEquals(null, detail(flavor = "codex").disconnectTarget())
+        assertEquals(null, row.copy(active = false).disconnectTarget())
+        assertEquals(null, row.copy(metadata = row.metadata!!.copy(flavor = "claude")).disconnectTarget())
+        assertTrue(row.copy(thinking = true).disconnectTarget()!!.busy)
+        assertTrue(row.copy(derivedToolWork = true).disconnectTarget()!!.busy)
+        assertTrue(row.copy(backgroundTaskCount = 1).disconnectTarget()!!.busy)
+    }
+
+    @Test fun disconnectChecksGenerationAndDoesNotArchive() = runTest {
+        val row = disconnectDetail()
+        val h = InteractionHarness(this, row)
+        val target = row.disconnectTarget()!!
+        h.viewModel.disconnectSession(target.copy(generation = "old"))
+        testScheduler.runCurrent()
+        assertTrue(h.api.disconnectCalls.isEmpty())
+        h.sessionStore.setDetail(row.copy(thinking = true))
+        h.viewModel.disconnectSession(target)
+        testScheduler.runCurrent()
+        assertTrue(h.api.disconnectCalls.isEmpty())
+        h.sessionStore.setDetail(row)
+        h.sessionStore.detailToLoad = row.copy(active = false)
+        h.viewModel.disconnectSession(target)
+        h.viewModel.disconnectSession(target)
+        testScheduler.runCurrent()
+        assertEquals(listOf(IX_SESSION to "gen-1"), h.api.disconnectCalls)
+        assertEquals(false, h.sessionStore.currentDetail(IX_SESSION)?.active)
+        assertTrue(h.sessionStore.calls.value.none { it.startsWith("archive") || it.startsWith("delete") })
+    }
+
+    @Test fun reopenShowsLockHintInsteadOfRawProcessError() = runTest {
+        val h = InteractionHarness(this, detail(active = false))
+        h.sessionStore.reopenFailure = ApiError.from(
+            500,
+            """{"error":"Session process exited before webhook: thread abc already has an active writer","code":"resume_failed"}""",
+        )
+        h.viewModel.start()
+        var notice: ChatNotice? = null
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            notice = h.viewModel.events.filterIsInstance<ChatEvent.Notice>().first().notice
+        }
+        h.viewModel.reopenSession()
+        collector.join()
+        assertEquals(ChatNotice.SessionHint(app.hapi.companion.R.string.chat_writer_conflict), notice)
+    }
+
+    @Test fun distinguishesWriterConflictOfflineAndArchive() {
+        val conflict = ApiError.from(500, """{"error":"thread abc already has an active writer","code":"resume_failed"}""")
+        assertEquals(app.hapi.companion.R.string.chat_writer_conflict, app.hapi.companion.feature.sessions.sessionErrorHint(conflict))
+        val offline = ApiError(409, code = "session_inactive")
+        assertEquals(app.hapi.companion.R.string.chat_session_offline, app.hapi.companion.feature.sessions.sessionErrorHint(offline))
+        assertEquals(app.hapi.companion.R.string.chat_session_archived, app.hapi.companion.feature.sessions.sessionErrorHint(offline, true))
+        assertEquals(null, app.hapi.companion.feature.sessions.sessionErrorHint(ApiError(500, code = "resume_failed")))
+    }
+
 
     private fun planDetail(): Session = detail(
         flavor = "codex", agentState = AgentState(codexPlanProposalId = "plan-1"),

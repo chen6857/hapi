@@ -569,6 +569,16 @@ class HapiApi internal constructor(
     }
 
     /** `POST /api/sessions/:id/abort` — active sessions only. */
+    override suspend fun disconnectCodex(sessionId: String, generation: String) {
+        require(generation.isNotBlank())
+        val response = request<JsonObject>(
+            "POST", url("api", "sessions", sessionId, "disconnect").build(),
+            jsonBody(buildJsonObject { put("generation", generation) }),
+            tier = CallTimeoutTier.ARCHIVE,
+        )
+        check(response["ok"] == JsonPrimitive(true)) { "Disconnect not confirmed" }
+    }
+
     override suspend fun abortSession(sessionId: String) {
         request<Unit>("POST", url("api", "sessions", sessionId, "abort").build(), EMPTY_JSON)
     }

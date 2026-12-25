@@ -89,6 +89,8 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** `POST /api/sessions/:id/abort` — active sessions only, confirm-free. */
     suspend fun abortSession(sessionId: String)
 
+    suspend fun disconnectCodex(sessionId: String, generation: String)
+
     /** `GET /api/features` — hub feature discovery (input translation availability). */
     suspend fun getFeatures(): FeaturesResponse
 

@@ -208,6 +208,7 @@ fun SessionListScreen(
             // The 409-on-delete conflict gets explicit wording; other messages
             // are hub/server text appended verbatim.
             val message = when {
+                error is SessionListError.ReopenFailed && error.hint != null -> context.getString(error.hint)
                 error is SessionListError.DeleteFailed && error.stillActive ->
                     context.getString(R.string.sessions_error_delete_active)
                 else -> error.message

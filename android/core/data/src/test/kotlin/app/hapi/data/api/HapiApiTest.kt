@@ -59,6 +59,23 @@ class HapiApiTest {
 
     private fun lastRequestBody() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
 
+    @Test fun disconnectUsesF2GenerationAndRequiresExplicitSuccess() {
+        server.enqueue(ok("""{"ok":true}"""))
+        runBlocking { session.api.disconnectCodex("sid", "gen-42") }
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/sessions/sid/disconnect", req.path)
+        assertEquals("""{"generation":"gen-42"}""", req.body.readUtf8())
+        server.enqueue(ok("""{"ok":false}"""))
+        assertFailsWith<IllegalStateException> { runBlocking { session.api.disconnectCodex("sid", "a") } }
+        for (status in listOf(409, 503)) {
+            server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"busy"}"""))
+            val error = assertFailsWith<ApiError> { runBlocking { session.api.disconnectCodex("sid", "a") } }
+            assertEquals(status, error.status)
+        }
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun cursorRetryUpdateSendsOnlyTheFlagAndReturnsTheHubState() {
         server.enqueue(ok("""{"autoBridgeTransientModelErrors":false}"""))
         val confirmed = runBlocking { session.api.setCursorAutoRetry(true) }

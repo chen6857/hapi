@@ -47,6 +47,7 @@ data class Session(
     val thinking: Boolean,
     val thinkingAt: Long,
     val activeTurnStartedAt: Long? = null,
+    val derivedToolWork: Boolean? = null,
     val backgroundTaskCount: Int? = null,
     /** Running background tasks; null when the hub sent no list (older hubs, list rows). */
     val backgroundTasks: List<BackgroundTask>? = null,
