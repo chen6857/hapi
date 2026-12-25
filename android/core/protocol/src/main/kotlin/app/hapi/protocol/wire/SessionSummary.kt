@@ -61,6 +61,7 @@ data class SessionSummaryMetadata(
     /** Raw native id identity the hub deduplicates this row by; absent for Kimi, DSH and rows without an id. */
     val nativeIdDedup: NativeIdDedupIdentity? = null,
     val lifecycleState: String? = null,
+    val codexExitUnconfirmed: Boolean? = null,
     val hapiMcpUrl: String? = null,
     val lastModelError: ModelError? = null,
 )

@@ -41,3 +41,20 @@ internal fun sessionErrorHint(error: Exception, archived: Boolean = false): Int?
         else -> null
     }
 }
+
+/** Keep raw Hub responses out of destructive-action dialogs, including older Hub errors. */
+internal fun removalHint(error: Exception, project: Boolean = false): Int {
+    val api = error as? ApiError
+    return when {
+        api?.code == "codex_resume_unconfirmed" ||
+            api?.body?.contains("Codex resume startup is unconfirmed", ignoreCase = true) == true ->
+            R.string.exit_unconfirmed
+        api?.code == "attached_job_running" -> R.string.remove_job
+        api?.code == "project_changed" -> R.string.remove_changed
+        api?.code == "project_busy" -> R.string.remove_busy
+        api?.code == "session_active" -> R.string.sessions_error_delete_active
+        project && api?.status in listOf(404, 405) -> R.string.remove_upgrade
+        api?.status == 409 -> R.string.remove_changed
+        else -> R.string.remove_unknown
+    }
+}

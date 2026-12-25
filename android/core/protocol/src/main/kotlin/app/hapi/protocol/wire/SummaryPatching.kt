@@ -156,6 +156,7 @@ object SummaryPatching {
             agentSessionId = summaryAgentSessionId(metadata),
             nativeIdDedup = NativeIdDedup.resolve(metadata),
             lifecycleState = metadata.lifecycleState,
+            codexExitUnconfirmed = metadata.codexResumePending?.let { true },
             hapiMcpUrl = metadata.hapiMcpUrl,
             lastModelError = metadata.lastModelError,
         )
@@ -307,6 +308,7 @@ object SummaryPatching {
             // The list deduplicates by this identity; it can change while the shown id stays.
             && current.nativeIdDedup == next.nativeIdDedup
             && current.lifecycleState == next.lifecycleState
+            && current.codexExitUnconfirmed == next.codexExitUnconfirmed
             && current.worktree?.basePath == next.worktree?.basePath
             && current.worktree?.branch == next.worktree?.branch
             && current.worktree?.name == next.worktree?.name

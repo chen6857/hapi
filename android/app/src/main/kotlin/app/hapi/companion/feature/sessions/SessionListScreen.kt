@@ -164,6 +164,9 @@ fun SessionListScreen(
     var sheetRow by remember { mutableStateOf<SessionRowUi?>(null) }
     var renameRow by remember { mutableStateOf<SessionRowUi?>(null) }
     var deleteRow by remember { mutableStateOf<SessionRowUi?>(null) }
+    var projectMenu by remember(viewModel) { mutableStateOf<RemovalScope?>(null) }
+    var removeTarget by remember(viewModel) { mutableStateOf<RemovalScope?>(null) }
+    var exitRow by remember(viewModel) { mutableStateOf<SessionRowUi?>(null) }
     // Saveable session id: the export dialog must come back after the SAF
     // picker rotates/kills the activity, to re-register for its result.
     var exportSessionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -209,6 +212,7 @@ fun SessionListScreen(
             // are hub/server text appended verbatim.
             val message = when {
                 error is SessionListError.ReopenFailed && error.hint != null -> context.getString(error.hint)
+                error is SessionListError.DeleteFailed && error.hint != null -> context.getString(error.hint)
                 error is SessionListError.DeleteFailed && error.stillActive ->
                     context.getString(R.string.sessions_error_delete_active)
                 else -> error.message
@@ -254,6 +258,7 @@ fun SessionListScreen(
                         grouped = state.grouped && !state.isSearching,
                         closed = closed,
                         onToggleFolder = { key -> closed = ArrayList(if (key in closed) closed - key else closed + key) },
+                        onProjectMenu = { projectMenu = it },
                         onOpen = { sessionId ->
                             viewModel.onSessionOpened(sessionId)
                             onOpenSession(sessionId)
@@ -340,6 +345,10 @@ fun SessionListScreen(
             },
             reopenDisabledReason = reopenDisabledReason,
             reopenHint = reopenHint,
+            onConfirmExit = {
+                exitRow = row
+                sheetRow = null
+            },
             onDelete = {
                 deleteRow = row
                 sheetRow = null
@@ -369,6 +378,23 @@ fun SessionListScreen(
             },
         )
     }
+    projectMenu?.let { project ->
+        ModalBottomSheet(onDismissRequest = { projectMenu = null }) {
+            Text(project.directory, modifier = Modifier.padding(16.dp))
+            SheetAction(stringResource(R.string.remove_project), destructive = true, onClick = {
+                projectMenu = null
+                removeTarget = project
+            })
+            Spacer(Modifier.size(16.dp))
+        }
+    }
+    removeTarget?.let { project ->
+        RemoveProjectDialog(project, viewModel, onClose = { removeTarget = null })
+    }
+    exitRow?.let { row ->
+        ConfirmExitDialog(row, viewModel, onClose = { exitRow = null })
+    }
+
     deleteRow?.let { row ->
         DeleteSessionDialog(
             sessionTitle = row.title,
@@ -397,12 +423,14 @@ fun SessionListScreen(
 
 // ------------------------------------------------------------------ list --
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionRows(
     rows: List<SessionRowUi>,
     grouped: Boolean = true,
     closed: List<String> = emptyList(),
     onToggleFolder: (String) -> Unit = {},
+    onProjectMenu: (RemovalScope) -> Unit = {},
     onOpen: (String) -> Unit,
     onLongPress: (SessionRowUi) -> Unit,
     onSwipePin: (SessionRowUi) -> Unit = {},
@@ -446,12 +474,19 @@ private fun SessionRows(
             val expanded = key !in closed
             item(key = key, contentType = "project") {
                 val first = members.first()
+                // The display path can normalize Windows separators. Use the original Hub path.
+                val meta = first.summary.metadata
+                val directory = (if (meta?.worktree != null) meta.worktree?.basePath else meta?.path)?.trim()
                 val title = folderLabels[machine]?.get(path) ?: stringResource(R.string.sessions_other_project)
                 val status = stringResource(if (expanded) R.string.sessions_folder_expanded else R.string.sessions_folder_collapsed)
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                        onToggleFolder(key)
-                    }.semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().combinedClickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = { onToggleFolder(key) },
+                        onLongClickLabel = stringResource(R.string.remove_project),
+                        onLongClick = if (machine.isNullOrBlank() || directory.isNullOrBlank() || directory == "Other") null
+                            else ({ onProjectMenu(RemovalScope(machine, directory)) }),
+                    ).semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(painterResource(if (expanded) R.drawable.ic_sym_expand_more else R.drawable.ic_sym_chevron_right),
@@ -1011,6 +1046,7 @@ internal fun SessionActionsSheet(
     onRename: () -> Unit,
     onReopen: () -> Unit,
     onDelete: () -> Unit,
+    onConfirmExit: () -> Unit = {},
     onMarkRead: () -> Unit = {},
     onExport: () -> Unit = {},
     /** Cursor reopen gate reason (missing/checking) — disables the entry. */
@@ -1058,6 +1094,9 @@ internal fun SessionActionsSheet(
                 supportingText = reopenDisabledReason ?: reopenHint,
                 onClick = onReopen,
             )
+            if (summary.canConfirmExit()) {
+                SheetAction(stringResource(R.string.confirm_exit), onClick = onConfirmExit)
+            }
             SheetAction(stringResource(R.string.sessions_action_delete), destructive = true, onClick = onDelete)
         }
         Spacer(modifier = Modifier.size(16.dp))

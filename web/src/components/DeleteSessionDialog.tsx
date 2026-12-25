@@ -53,6 +53,9 @@ function OpenDeleteSessionDialog(props: DeleteSessionDialogProps) {
             await props.onConfirm()
             props.onClose()
         } catch (error) {
+            if (error instanceof ApiError && error.code === 'codex_resume_unconfirmed') {
+                throw new Error(t('dialog.confirmExit.failed'))
+            }
             if (error instanceof ApiError && error.status === 409 && error.code === 'attached_job_running') {
                 const conflict = JSON.parse(error.body ?? '{}')
                 const job = AttachedJobSchema.safeParse(conflict.job)

@@ -62,6 +62,8 @@ import {
     MAX_CONTENT_SEARCH_SESSION_SCOPE_BYTES,
     serializeContentSearchSessionIds
 } from '../../store/messageContentSearch'
+import { ProjectRemoval, ProjectRemovalConflict, ProjectScope } from '../../sync/projectRemoval'
+import { CodexExitUnconfirmedError } from '../../sync/codexExitError'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
 import { BlockedAckMissingKeyError } from '../../sync/sessionCache'
 import { requireSessionFromParam, requireSyncEngine } from './guards'
@@ -224,6 +226,33 @@ export function createSessionsRoutes(
 ): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
     const isGithubPrAwarenessEnabled = options.isGithubPrAwarenessEnabled ?? defaultGithubPrAwarenessEnabled
+
+    app.post('/projects/removal-preview', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const scope = ProjectScope.safeParse(await c.req.json().catch(() => null))
+        if (!scope.success) return c.json({ error: 'Invalid project scope' }, 400)
+        try {
+            return c.json(engine.previewProjectRemoval(c.get('namespace'), scope.data))
+        } catch (error) {
+            if (error instanceof ProjectRemovalConflict) return c.json({ error: error.message, code: error.code }, 409)
+            throw error
+        }
+    })
+
+    app.post('/projects/remove', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const target = ProjectRemoval.safeParse(await c.req.json().catch(() => null))
+        if (!target.success) return c.json({ error: 'Invalid removal confirmation' }, 400)
+        try {
+            await engine.removeProject(c.get('namespace'), target.data)
+            return c.json({ ok: true })
+        } catch (error) {
+            if (error instanceof ProjectRemovalConflict) return c.json({ error: error.message, code: error.code }, 409)
+            throw error
+        }
+    })
 
     app.get('/sessions', (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
@@ -1086,6 +1115,19 @@ export function createSessionsRoutes(
                 error: error instanceof Error ? error.message : 'Failed to delete upload'
             }, 500)
         }
+    })
+
+    app.post('/sessions/:id/confirm-exit', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const target = requireSessionFromParam(c, engine)
+        if (target instanceof Response) return target
+        const body = await c.req.json().catch(() => null)
+        if (!Number.isSafeInteger(body?.metadataVersion)
+            || !await engine.confirmCodexExit(target.sessionId, body.metadataVersion)) {
+            return c.json({ code: 'codex_resume_unconfirmed', error: 'Codex exit could not be verified' }, 409)
+        }
+        return c.json({ ok: true })
     })
 
     app.post('/sessions/:id/disconnect', async (c) => {
@@ -1969,6 +2011,9 @@ export function createSessionsRoutes(
             return c.json({ ok: true })
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Failed to delete session'
+            if (error instanceof CodexExitUnconfirmedError) {
+                return c.json({ code: error.code, error: message }, 409)
+            }
             // Map lifecycle conflicts to 409 (active race, or running attached job)
             if (message.includes('active') || message.includes('attached job')) {
                 return c.json({ error: message }, 409)

@@ -1,9 +1,10 @@
+import { DisconnectSessionDialog } from '@/components/DisconnectSessionDialog'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/types/api'
-import { ApiError, type ApiClient } from '@/api/client'
+import { type ApiClient } from '@/api/client'
 import { isTelegramApp } from '@/hooks/useTelegram'
 import { sessionArchiveMutationKey, sessionModelMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
@@ -704,35 +705,12 @@ export function SessionHeader(props: {
                 api={api}
             />
 
-            <ConfirmDialog
-                isOpen={disconnectTarget?.id === session.id}
-                onClose={() => setDisconnectTarget(null)}
-                title={t('session.action.disconnect')}
-                description={t('dialog.disconnect.body', { name: title })}
-                confirmLabel={t('session.action.disconnect')}
-                confirmingLabel={t('dialog.disconnect.pending')}
-                isPending={isPending}
-                onConfirm={async () => {
-                    if (!api || !disconnectTarget || disconnectTarget.id !== session.id || disconnectTarget.generation !== generation) {
-                        throw new Error(t('dialog.disconnect.blocked'))
-                    }
-                    setDisconnecting(true)
-                    try {
-                        await api.disconnectCodex(session.id, generation)
-                        addToast({
-                            title: t('dialog.disconnect.done'), body: t('dialog.disconnect.next'),
-                            sessionId: session.id, url: `/sessions/${session.id}`
-                        })
-                    } catch (error) {
-                        throw new Error(t(error instanceof ApiError && error.status === 409
-                            ? 'dialog.disconnect.blocked' : 'dialog.disconnect.failed'))
-                    } finally {
-                        setDisconnecting(false)
-                        void queryClient.invalidateQueries({ queryKey: queryKeys.session(session.id) })
-                        void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
-                    }
-                }}
-            />
+            {disconnectTarget?.id === session.id && (
+                <DisconnectSessionDialog api={api} id={session.id} title={title}
+                    target={disconnectTarget.generation} current={generation}
+                    isPending={isPending} setDisconnecting={setDisconnecting}
+                    onClose={() => setDisconnectTarget(null)} />
+            )}
 
             <ArchiveSessionDialog
                 isOpen={archiveOpen}

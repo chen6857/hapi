@@ -25,6 +25,7 @@ import app.hapi.protocol.wire.GitCommandResponse
 import app.hapi.protocol.wire.GrokModelsResponse
 import app.hapi.protocol.wire.GrokReasoningEffortResponse
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.ProjectRemoval
 import app.hapi.protocol.wire.HubHealthResponse
 import app.hapi.protocol.wire.KimiModelsResponse
 import app.hapi.protocol.wire.ListDirectoryResponse
@@ -639,6 +640,32 @@ class HapiApi internal constructor(
             url("api", "sessions", sessionId, "model-error", action).build(),
             jsonBody(buildJsonObject { put("eventId", eventId) }),
         )
+    }
+
+    suspend fun previewProjectRemoval(machine: String, directory: String): ProjectRemoval {
+        val result = request<ProjectRemoval>(
+            "POST", url("api", "projects", "removal-preview").build(),
+            jsonBody(buildJsonObject { put("machineId", machine); put("directory", directory) }),
+        )
+        check(result.matches(machine, directory))
+        return result
+    }
+
+    suspend fun removeProject(target: ProjectRemoval) {
+        require(target.matches(target.machineId, target.directory))
+        val result = request<JsonObject>(
+            "POST", url("api", "projects", "remove").build(), target.toJsonBody(),
+            tier = CallTimeoutTier.ARCHIVE,
+        )
+        check(result["ok"] == JsonPrimitive(true))
+    }
+
+    suspend fun confirmCodexExit(sessionId: String, metadataVersion: Long) {
+        val result = request<JsonObject>(
+            "POST", url("api", "sessions", sessionId, "confirm-exit").build(),
+            jsonBody(buildJsonObject { put("metadataVersion", metadataVersion) }),
+        )
+        check(result["ok"] == JsonPrimitive(true))
     }
 
     /** `DELETE /api/sessions/:id` — 409 while active (archive first). */

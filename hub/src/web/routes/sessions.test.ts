@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import type { Session, SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
 import { createSessionsRoutes } from './sessions'
+import { CodexExitUnconfirmedError } from '../../sync/codexExitError'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
 import { BlockedAckMissingKeyError } from '../../sync/sessionCache'
@@ -65,6 +66,8 @@ function createApp(session: Session, opts?: {
     listSlashCommands?: SyncEngine['listSlashCommands']
     getSessionExport?: (sessionId: string, session: Session, options?: { force?: boolean }) => unknown
     sessionExists?: boolean
+    confirmCodexExit?: SyncEngine['confirmCodexExit']
+    deleteSession?: SyncEngine['deleteSession']
     disconnectCodex?: (sessionId: string, generation: string) => Promise<boolean>
     archiveSession?: (sessionId: string) => Promise<void>
     acknowledgeModelError?: (sessionId: string, eventId: string) => Promise<void>
@@ -185,6 +188,9 @@ function createApp(session: Session, opts?: {
             type: 'success' as const,
             status: { onDisk: true, store: 'acp' as const }
         })),
+        confirmCodexExit: opts?.confirmCodexExit,
+        deleteSession: opts?.deleteSession,
+        getPrimaryAttachedJob: () => null,
         disconnectCodex: opts?.disconnectCodex,
         archiveSession: archiveSessionMock,
         setSessionExternalRefs: opts?.setSessionExternalRefs ?? (async () => {}),
@@ -2119,6 +2125,24 @@ describe('sessions routes', () => {
                 { name: 'project-only', source: 'project', content: 'Project prompt' }
             ]
         })
+    })
+
+    it('checks only the selected offline version and reports uncertain deletion as a conflict', async () => {
+        const calls: string[] = []
+        const { app } = createApp(createSession({ active: false }), {
+            confirmCodexExit: async (id, version) => { calls.push(id); return version === 3 },
+            deleteSession: async () => { throw new CodexExitUnconfirmedError() }
+        })
+        const send = (metadataVersion: unknown) => app.request('/api/sessions/session-1/confirm-exit', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ metadataVersion })
+        })
+        expect((await send(null)).status).toBe(409)
+        expect((await send(2)).status).toBe(409)
+        expect((await send(3)).status).toBe(200)
+        expect(calls).toEqual(['session-1', 'session-1'])
+        const response = await app.request('/api/sessions/session-1', { method: 'DELETE' })
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({ code: 'codex_resume_unconfirmed' })
     })
 
     it('disconnects only the requested live generation without calling archive', async () => {

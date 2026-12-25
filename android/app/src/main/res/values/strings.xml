@@ -318,7 +318,7 @@
     <string name="sessions_error_delete">Delete failed</string>
     <string name="sessions_error_reopen">Reopen failed</string>
     <string name="sessions_error_machines">Could not load machines</string>
-    <string name="sessions_error_delete_active">Session is still active — archive it first</string>
+    <string name="sessions_error_delete_active">Session still active. Disconnect or wait for the task to finish.</string>
     <string name="sessions_reopen_failed_fallback">Failed to reopen session</string>
     <string name="sessions_rename_title">Rename session</string>
     <string name="sessions_action_rename_save">Save</string>
@@ -1105,4 +1105,15 @@
     <string name="chat_writer_conflict">Another client holds the write lock. Release it there and retry.</string>
     <string name="chat_session_offline">Session offline. Reconnect and retry.</string>
     <string name="chat_session_archived">Session archived. Reopen it before sending.</string>
+    <string name="remove_project">Remove project</string>
+    <string name="remove_project_body">Machine ID: %1$s\nDirectory: %2$s\n\nPermanently delete all %3$d HAPI sessions and their history, including hidden and pinned sessions? Local files, Git, CLI and Codex desktop sessions are preserved.</string>
+    <string name="remove_loading">Checking…</string>
+    <string name="confirm_exit">Confirm disconnection</string>
+    <string name="confirm_exit_body">Verify that the last resume process for “%1$s” exited. This only clears its pending flag. No process will be stopped and no chat will be archived or deleted.</string>
+    <string name="exit_unconfirmed">Cannot verify exit. Check the Mac Runner version and connection, then refresh.</string>
+    <string name="remove_job">An attached job is running. Wait for it to finish.</string>
+    <string name="remove_changed">Sessions changed. Refresh and review again.</string>
+    <string name="remove_busy">Online sessions, pending messages or tasks must be resolved first.</string>
+    <string name="remove_upgrade">This feature requires the f4 Hub. Upgrade the Hub and retry.</string>
+    <string name="remove_unknown">Could not confirm the result. Refresh and check the session list.</string>
 </resources>

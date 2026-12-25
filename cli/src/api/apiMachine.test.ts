@@ -803,6 +803,29 @@ describe('ApiMachineClient SpawnHappySession handler', () => {
         return JSON.parse(raw) as unknown
     }
 
+    it('verifies a specific exit without calling the stop handler', async () => {
+        const machine = makeMachine('machine-exit')
+        const client = new ApiMachineClient('cli-token', machine, [workspaceRoot])
+        const stopSession = vi.fn(async () => 'stopped' as const)
+        const verifySessionExit = vi.fn(async (id: string) => id === 'exited')
+        client.setRPCHandlers({ spawnSession: vi.fn(), stopSession, verifySessionExit, requestShutdown: vi.fn() })
+        try {
+            const manager = (client as unknown as {
+                rpcHandlerManager: { handleRequest: (req: { method: string; params: string }) => Promise<string> }
+            }).rpcHandlerManager
+            for (const sessionId of ['exited', 'live', null]) {
+                const result = await manager.handleRequest({
+                    method: `${machine.id}:verify-session-exit`, params: JSON.stringify({ sessionId })
+                })
+                expect(JSON.parse(result)).toBe(sessionId === 'exited')
+            }
+            expect(verifySessionExit).toHaveBeenCalledTimes(2)
+            expect(stopSession).not.toHaveBeenCalled()
+        } finally {
+            client.shutdown()
+        }
+    })
+
     it('forwards collaborationMode and serviceTier to spawnSession', async () => {
         const machine = makeMachine('machine-spawn-1')
         const client = new ApiMachineClient('cli-token', machine, [workspaceRoot])

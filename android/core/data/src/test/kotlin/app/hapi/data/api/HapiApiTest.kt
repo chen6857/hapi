@@ -59,6 +59,39 @@ class HapiApiTest {
 
     private fun lastRequestBody() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
 
+    @Test fun projectRemovalPreservesHubSnapshotAndNeverFallsBackToSingleDeletes() {
+        val snapshot = """{"machineId":"mac","directory":"/work","sessions":[{"id":"s","metadataVersion":3,"agentStateVersion":0,"contentRevision":0,"lastSeq":12,"updatedAt":4444444444444}]}"""
+        server.enqueue(ok(snapshot))
+        val target = runBlocking { session.api.previewProjectRemoval("mac", "/work") }
+        val preview = server.takeRequest()
+        assertEquals("POST", preview.method)
+        assertEquals("/api/projects/removal-preview", preview.path)
+        assertEquals("""{"machineId":"mac","directory":"/work"}""", preview.body.readUtf8())
+        server.enqueue(ok("""{"ok":true}"""))
+        runBlocking { session.api.removeProject(target) }
+        val submit = server.takeRequest()
+        assertEquals("POST", submit.method)
+        assertEquals("/api/projects/remove", submit.path)
+        assertEquals(Json.parseToJsonElement(snapshot), Json.parseToJsonElement(submit.body.readUtf8()))
+        server.enqueue(ok(snapshot))
+        assertFailsWith<IllegalStateException> { runBlocking { session.api.previewProjectRemoval("other", "/work") } }
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"project_changed"}"""))
+        assertEquals("project_changed", assertFailsWith<ApiError> { runBlocking { session.api.removeProject(target) } }.code)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun confirmExitOnlyChecksTheExpectedOfflineVersion() {
+        server.enqueue(ok("""{"ok":true}"""))
+        runBlocking { session.api.confirmCodexExit("sid", 17) }
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/sessions/sid/confirm-exit", req.path)
+        assertEquals("""{"metadataVersion":17}""", req.body.readUtf8())
+        server.enqueue(ok("""{"ok":false}"""))
+        assertFailsWith<IllegalStateException> { runBlocking { session.api.confirmCodexExit("sid", 17) } }
+        assertEquals(2, server.requestCount)
+    }
+
     @Test fun disconnectUsesF2GenerationAndRequiresExplicitSuccess() {
         server.enqueue(ok("""{"ok":true}"""))
         runBlocking { session.api.disconnectCodex("sid", "gen-42") }

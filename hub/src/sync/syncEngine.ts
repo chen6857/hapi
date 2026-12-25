@@ -91,6 +91,8 @@ import {
     type RpcUploadFileResponse
 } from './rpcGateway'
 import { resolveConfirmedDshIdentity, SessionCache } from './sessionCache'
+import { matchesProject, ProjectRemovalConflict, type ProjectScope, type ProjectRemoval } from './projectRemoval'
+import { CodexExitUnconfirmedError } from './codexExitError'
 import { ArchiveCleanupError } from './archiveCleanupError'
 import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
@@ -5556,18 +5558,116 @@ export class SyncEngine {
         })
     }
 
-    /** Throws if a pending operation makes `deleteSession` refuse this session. */
+    async confirmCodexExit(sessionId: string, version: number): Promise<boolean> {
+        return this.checkCodexExit(sessionId, version, true)
+    }
+
+    private async checkCodexExit(sessionId: string, version: number, clearPending: boolean): Promise<boolean> {
+        const session = this.sessionCache.getSession(sessionId)
+        const pending = session?.metadata?.codexResumePending
+        if (!session || !pending) return false
+        const unchanged = (s: Session | undefined | null) => s?.namespace === session.namespace
+            && s.metadataVersion === version && !s.active && !s.thinking
+            && s.metadata?.flavor === 'codex' && !isLiveLifecycleState(s.metadata.lifecycleState)
+            && s.metadata.machineId === pending.machineId && s.metadata.codexSessionId === pending.nativeSessionId
+            && s.metadata.codexResumePending?.machineId === pending.machineId
+            && s.metadata.codexResumePending.nativeSessionId === pending.nativeSessionId
+            && !this.resumeTails.has(sessionId) && !this.historyActionsInFlight.has(sessionId)
+            && !this.archivedForkPending(sessionId) && !this.getPrimaryAttachedJob(sessionId)
+        if (!unchanged(session)) return false
+        try {
+            if (!await this.rpcGateway.verifySessionExit(pending.machineId, sessionId)) return false
+        } catch {
+            // Offline or older Runner. Never fall back to stopRunnerSession here.
+            return false
+        }
+        const current = this.sessionCache.refreshSession(sessionId)
+        if (!current?.metadata || !unchanged(current)) return false
+        if (!clearPending) return true
+        const result = this.store.sessions.updateSessionMetadata(sessionId,
+            { ...current.metadata, codexResumePending: null }, version, session.namespace, { touchUpdatedAt: false })
+        this.sessionCache.refreshSession(sessionId)
+        return result.result === 'success'
+    }
+
+    previewProjectRemoval(namespace: string, scope: ProjectScope): ProjectRemoval {
+        const sessions = this.store.sessions.getSessionsByNamespace(namespace)
+            .filter(row => matchesProject(row.metadata, scope))
+            .map(({ id, metadataVersion, agentStateVersion, contentRevision, updatedAt }) =>
+                ({ id, metadataVersion, agentStateVersion, contentRevision: contentRevision ?? 0,
+                    lastSeq: this.store.messages.getMaxSeq(id), updatedAt }))
+            .sort((a, b) => a.id.localeCompare(b.id))
+        if (!sessions.length) throw new ProjectRemovalConflict('project_changed')
+        return { machineId: scope.machineId, directory: scope.directory, sessions }
+    }
+
+    private checkProjectRemoval(namespace: string, target: ProjectRemoval): Session[] {
+        const actual = this.previewProjectRemoval(namespace, target)
+        if (actual.sessions.length !== target.sessions.length || actual.sessions.some((row, i) => {
+            const expected = target.sessions[i]
+            return !expected || expected.id !== row.id || expected.metadataVersion !== row.metadataVersion
+                || expected.agentStateVersion !== row.agentStateVersion || expected.contentRevision !== row.contentRevision
+                || expected.lastSeq !== row.lastSeq || expected.updatedAt !== row.updatedAt
+        })) {
+            throw new ProjectRemovalConflict('project_changed')
+        }
+        return actual.sessions.map(({ id, metadataVersion }) => {
+            const s = this.getSession(id)
+            if (!s || s.namespace !== namespace || s.metadataVersion !== metadataVersion
+                || !matchesProject(s.metadata, target)) throw new ProjectRemovalConflict('project_changed')
+            if (s.active || s.thinking || s.derivedToolWork || s.backgroundTaskCount
+                || isLiveLifecycleState(s.metadata?.lifecycleState) || this.getPrimaryAttachedJob(id)
+                || this.archiveRequests.has(id) || this.resumeTails.has(id)
+                || Object.keys(s.agentState?.requests ?? {}).length
+                || this.store.messages.getUninvokedLocalMessages(id).length) {
+                throw new ProjectRemovalConflict('project_busy')
+            }
+            this.assertNoHistoryOperation(id)
+            return s
+        })
+    }
+
+    async removeProject(namespace: string, target: ProjectRemoval): Promise<void> {
+        const sessions = this.checkProjectRemoval(namespace, target)
+        for (const session of sessions) {
+            // Only verify an uncertain exit. Never archive, resume or stop a process.
+            if (session.metadata?.codexResumePending
+                && !await this.checkCodexExit(session.id, session.metadataVersion, false)) {
+                throw new ProjectRemovalConflict('codex_resume_unconfirmed')
+            }
+        }
+        const ids = target.sessions.map(session => session.id)
+        this.sessionCache.deleteSessions(ids, () => this.checkProjectRemoval(namespace, target))
+        for (const id of ids) this.forgetDeletedSession(id)
+    }
+
+    private assertNoHistoryOperation(id: string): void {
+        if (this.openCodeRewindPending(id) || this.historyActionsInFlight.has(id) || this.archivedForkPending(id)) {
+            throw new ProjectRemovalConflict('project_busy')
+        }
+    }
+
     assertSessionDeletable(sessionId: string): void {
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        if (this.sessionCache.getSession(sessionId)?.metadata?.codexResumePending) throw new Error('Codex resume startup is unconfirmed; archive to confirm termination before deleting')
+        if (this.sessionCache.getSession(sessionId)?.metadata?.codexResumePending) throw new CodexExitUnconfirmedError()
         if (this.historyActionsInFlight.has(sessionId) || this.archivedForkPending(sessionId)) {
             throw new Error('Archived fork is pending; reconcile it before deleting the source')
         }
     }
 
     async deleteSession(sessionId: string): Promise<void> {
+        const session = this.sessionCache.getSession(sessionId)
+        if (session?.metadata?.codexResumePending) {
+            if (!await this.confirmCodexExit(sessionId, session.metadataVersion) || this.resumeTails.has(sessionId)) {
+                throw new CodexExitUnconfirmedError()
+            }
+        }
         this.assertSessionDeletable(sessionId)
         await this.sessionCache.deleteSession(sessionId)
+        this.forgetDeletedSession(sessionId)
+    }
+
+    private forgetDeletedSession(sessionId: string): void {
         this.titleTurnCompletedIds.delete(sessionId)
         this.automaticTitleSuggestionService.forgetSession(sessionId)
         this.releaseSessionEnumerations(sessionId)

@@ -12,6 +12,7 @@ export const RPC_METHODS = {
     KillSession: 'killSession',
     HandoffLocal: 'handoff-local',
     SpawnHappySession: 'spawn-happy-session',
+    VerifySessionExit: 'verify-session-exit',
     StopSession: 'stop-session',
     StopRunner: 'stop-runner',
     ListMachineDirectory: 'list-directory',

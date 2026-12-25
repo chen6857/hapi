@@ -326,6 +326,19 @@ export class ApiError extends Error {
     }
 }
 
+export type ProjectRemoval = {
+    machineId: string
+    directory: string
+    sessions: Array<{
+        id: string
+        metadataVersion: number
+        agentStateVersion: number
+        contentRevision: number
+        lastSeq: number
+        updatedAt: number
+    }>
+}
+
 export class ApiClient {
     readonly hubClock = new HubClock()
     private token: string
@@ -1134,6 +1147,13 @@ export class ApiClient {
         )
     }
 
+    async confirmCodexExit(sessionId: string, metadataVersion: number): Promise<void> {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/confirm-exit`, {
+            method: 'POST',
+            body: JSON.stringify({ metadataVersion })
+        })
+    }
+
     async disconnectCodex(sessionId: string, generation: string): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/disconnect`, {
             method: 'POST',
@@ -1774,6 +1794,16 @@ export class ApiClient {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(job.key)}/clear-stale`, {
             method: 'POST', body: JSON.stringify({ runId: job.runId, startedAt: job.startedAt, heartbeatAt: job.heartbeatAt })
         })
+    }
+
+    async previewProjectRemoval(machineId: string, directory: string): Promise<ProjectRemoval> {
+        return this.request('/api/projects/removal-preview', {
+            method: 'POST', body: JSON.stringify({ machineId, directory })
+        })
+    }
+
+    async removeProject(target: ProjectRemoval): Promise<void> {
+        await this.request('/api/projects/remove', { method: 'POST', body: JSON.stringify(target) })
     }
 
     async deleteSession(sessionId: string): Promise<void> {

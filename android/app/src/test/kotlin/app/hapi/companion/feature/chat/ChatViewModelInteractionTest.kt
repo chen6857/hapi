@@ -657,6 +657,16 @@ class ChatViewModelInteractionTest {
             app.hapi.protocol.wire.SessionCapabilities(codexDisconnectGeneration = "gen-1")))
     }
 
+    @Test fun offlinePendingChecksMetadataVersionInsteadOfDisconnectingLiveGeneration() {
+        val row = disconnectDetail()
+        val pending = row.copy(active = false, metadataVersion = 17, metadata = row.metadata!!.copy(
+            lifecycleState = null, codexResumePending = kotlinx.serialization.json.buildJsonObject {},
+        ))
+        assertEquals(17L, pending.disconnectTarget()?.exitVersion)
+        assertEquals(null, pending.copy(metadata = pending.metadata!!.copy(lifecycleState = "running")).disconnectTarget())
+        assertEquals(null, row.disconnectTarget()?.exitVersion)
+    }
+
     @Test fun disconnectOnlyForActiveCapableCodex() {
         val row = disconnectDetail()
         assertEquals(null, detail(flavor = "codex").disconnectTarget())

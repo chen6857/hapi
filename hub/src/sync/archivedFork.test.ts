@@ -66,6 +66,40 @@ describe('archived Codex fork coordination', () => {
             expect(f.engine.resolveLocalResumeTarget(f.source.id, 'ns').type).toBe('success')
         } finally { f.engine.stop() }
     })
+    for (const outcome of ['verified', 'unknown', 'offline', 'reactivated', 'confirm-only']) {
+        it(`checks failed resume before deletion without stopping processes: ${outcome}`, async () => {
+            const f = fixture()
+            try {
+                const id = f.source.id
+                f.rpc.spawnSession = async () => ({ type: 'error', message: 'startup unconfirmed' })
+                await f.engine.resumeSession(id, 'ns')
+                let stops = 0, checks = 0
+                f.rpc.stopRunnerSession = async () => { stops++; return 'stopped' }
+                f.rpc.verifySessionExit = async (machine, sid) => {
+                    checks++
+                    if (machine !== f.machineId || sid !== id) return false
+                    if (outcome === 'offline') throw new Error('offline')
+                    if (outcome === 'reactivated') f.engine.handleSessionAlive({ sid, time: Date.now(), mode: 'remote' })
+                    return outcome !== 'unknown'
+                }
+                if (outcome === 'verified') {
+                    await f.engine.deleteSession(id)
+                    expect(f.engine.getSession(id)).toBeFalsy()
+                } else if (outcome === 'confirm-only') {
+                    const version = f.engine.getSession(id)!.metadataVersion
+                    expect(await f.engine.confirmCodexExit(id, version - 1)).toBe(false)
+                    expect(await f.engine.confirmCodexExit(id, version)).toBe(true)
+                    expect(f.engine.getSession(id)!.metadata?.codexResumePending).toBeFalsy()
+                } else {
+                    await expect(f.engine.deleteSession(id)).rejects.toThrow('unconfirmed')
+                    expect(f.engine.getSession(id)?.metadata?.codexResumePending).toBeTruthy()
+                }
+                expect(checks).toBe(1)
+                expect(stops).toBe(0)
+            } finally { f.engine.stop(); f.store.close() }
+        })
+    }
+
     it('keeps an unconfirmed resume fenced across sparse metadata and late activation until native ready', async () => {
         const f = fixture()
         try {

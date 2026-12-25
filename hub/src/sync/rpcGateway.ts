@@ -260,6 +260,10 @@ export class RpcGateway {
         }
     }
 
+    async verifySessionExit(machineId: string, sessionId: string): Promise<boolean> {
+        return (await this.machineRpc(machineId, RPC_METHODS.VerifySessionExit, { sessionId }, 5000)) === true
+    }
+
     async stopRunnerSession(
         machineId: string,
         sessionId: string,

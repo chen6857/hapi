@@ -2749,6 +2749,20 @@ export class SessionCache {
     }
 
     async deleteSession(sessionId: string): Promise<void> {
+        this.deleteSessions([sessionId])
+    }
+
+    deleteSessions(sessionIds: string[], validate?: () => void): void {
+        // Defer all cache changes, SSE events and file cleanup until the entire
+        // group has committed. A failed delete rolls back earlier rows too.
+        const committed = this.store.runInTransaction(() => {
+            validate?.()
+            return sessionIds.map(id => this.deleteStoredSession(id))
+        })
+        for (const publish of committed) publish()
+    }
+
+    private deleteStoredSession(sessionId: string): () => void {
         const session = this.sessions.get(sessionId)
         if (!session) {
             throw new Error('Session not found')
@@ -2776,26 +2790,28 @@ export class SessionCache {
         // resolve to a different row later.
         this.store.sessionRedirects.deleteTargeting(sessionId, session.namespace)
 
-        this.sessions.delete(sessionId)
-        this.lastBroadcastAtBySessionId.delete(sessionId)
-        this.todoBackfillAttemptedSessionIds.delete(sessionId)
-        this.pendingThinkingUntilBySessionId.delete(sessionId)
-        this.promptDeliveredAtBySessionId.delete(sessionId)
-        this.activeMaintenanceTurnSessionIds.delete(sessionId)
-        this.agentProgressAtBySessionId.delete(sessionId)
-        this.attachedJobEmitVersion.delete(sessionId)
+        return () => {
+            this.sessions.delete(sessionId)
+            this.lastBroadcastAtBySessionId.delete(sessionId)
+            this.todoBackfillAttemptedSessionIds.delete(sessionId)
+            this.pendingThinkingUntilBySessionId.delete(sessionId)
+            this.promptDeliveredAtBySessionId.delete(sessionId)
+            this.activeMaintenanceTurnSessionIds.delete(sessionId)
+            this.agentProgressAtBySessionId.delete(sessionId)
+            this.attachedJobEmitVersion.delete(sessionId)
 
-        void import('../scratchlistAttachments/storage').then(async ({
-            deleteScratchlistAttachmentFiles,
-            deleteScratchlistSessionAttachmentDir,
-            getHapiHomeDir,
-        }) => {
-            const hapiHome = getHapiHomeDir()
-            await deleteScratchlistAttachmentFiles(hapiHome, scratchlistAttachments)
-            await deleteScratchlistSessionAttachmentDir(hapiHome, session.namespace, sessionId)
-        })
+            void import('../scratchlistAttachments/storage').then(async ({
+                deleteScratchlistAttachmentFiles,
+                deleteScratchlistSessionAttachmentDir,
+                getHapiHomeDir,
+            }) => {
+                const hapiHome = getHapiHomeDir()
+                await deleteScratchlistAttachmentFiles(hapiHome, scratchlistAttachments)
+                await deleteScratchlistSessionAttachmentDir(hapiHome, session.namespace, sessionId)
+            })
 
-        this.publisher.emit({ type: 'session-removed', sessionId, namespace: session.namespace })
+            this.publisher.emit({ type: 'session-removed', sessionId, namespace: session.namespace })
+        }
     }
 
     /**

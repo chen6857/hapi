@@ -325,7 +325,7 @@
     <string name="sessions_error_delete">删除失败</string>
     <string name="sessions_error_reopen">重新打开失败</string>
     <string name="sessions_error_machines">无法加载机器列表</string>
-    <string name="sessions_error_delete_active">会话仍在运行 — 请先归档</string>
+    <string name="sessions_error_delete_active">会话仍在运行，请先断开或等待任务结束。</string>
     <string name="sessions_reopen_failed_fallback">无法重新打开会话</string>
     <string name="sessions_rename_title">重命名会话</string>
     <string name="sessions_action_rename_save">保存</string>
@@ -1105,4 +1105,15 @@
     <string name="chat_writer_conflict">其他客户端持有此会话的写入锁。请先在那边释放，再重试。</string>
     <string name="chat_session_offline">会话已离线，请重新连接后再试。</string>
     <string name="chat_session_archived">会话已归档，请重新打开后再发送。</string>
+    <string name="remove_project">移除项目</string>
+    <string name="remove_project_body">机器 ID　%1$s\n目录　%2$s\n\n确定永久删除全部 %3$d 个 HAPI 会话及聊天记录？包括置顶和筛选隐藏的会话，此操作无法撤销。\n\n保留本地文件、Git 仓库、CLI 和 Codex 桌面版会话。</string>
+    <string name="remove_loading">正在核对…</string>
+    <string name="confirm_exit">确认断开</string>
+    <string name="confirm_exit_body">核实「%1$s」上次恢复的进程是否已退出。仅清除待确认标记，不停止进程，不归档或删除会话。</string>
+    <string name="exit_unconfirmed">未能确认进程已退出。请检查 Mac Runner 是否在线并升级到 f4，刷新后重试。</string>
+    <string name="remove_job">会话仍有关联任务，请等待任务结束后重试。</string>
+    <string name="remove_changed">会话状态或清单已变化，请刷新后重新核对。</string>
+    <string name="remove_busy">项目有在线会话、待处理消息或未完成任务，请处理后重试。</string>
+    <string name="remove_upgrade">当前 Hub 不支持此操作，请将 Hub 升级至 f4 后重试。</string>
+    <string name="remove_unknown">无法确认操作结果，请刷新会话列表后检查。</string>
 </resources>

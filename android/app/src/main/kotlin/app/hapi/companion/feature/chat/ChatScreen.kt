@@ -697,18 +697,19 @@ internal fun ChatScreen(
     }
     confirmDisconnect?.let { target ->
         val valid = disconnectTarget == target && !target.busy
+        val action = if (target.exitVersion != null) R.string.confirm_exit else R.string.chat_disconnect
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDisconnect = null },
-            title = { Text(stringResource(R.string.chat_disconnect)) },
+            title = { Text(stringResource(action)) },
             text = {
-                Text(if (valid) stringResource(R.string.chat_disconnect_confirm, state.header.title)
+                Text(if (valid) stringResource(if (target.exitVersion != null) R.string.confirm_exit_body else R.string.chat_disconnect_confirm, state.header.title)
                      else stringResource(R.string.chat_disconnect_blocked))
             },
             confirmButton = {
                 TextButton(enabled = valid, onClick = {
                     confirmDisconnect = null
                     viewModel.disconnectSession(target)
-                }) { Text(stringResource(R.string.chat_disconnect)) }
+                }) { Text(stringResource(action)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDisconnect = null }) { Text(stringResource(android.R.string.cancel)) }
@@ -918,11 +919,11 @@ private fun SessionOverflowMenu(
                 },
             )
         }
-        if (active && disconnect != null) {
+        if (disconnect != null && (active || disconnect.exitVersion != null)) {
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(stringResource(R.string.chat_disconnect))
+                        Text(stringResource(if (disconnect.exitVersion != null) R.string.confirm_exit else R.string.chat_disconnect))
                         if (disconnect.busy) {
                             Text(stringResource(R.string.chat_disconnect_busy), style = MaterialTheme.typography.labelSmall)
                         }

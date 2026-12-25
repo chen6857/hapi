@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.sessions
 
 import app.hapi.data.api.ApiError
+import app.hapi.protocol.wire.ProjectRemoval
 import app.hapi.data.sse.ConnectionState
 import app.hapi.data.store.LastSeenState
 import app.hapi.data.store.LastSeenStore
@@ -710,6 +711,17 @@ class SessionListViewModel(
     suspend fun suggestSessionTitle(sessionId: String): String =
         sessionStore.suggestSessionTitle(sessionId)
 
+    suspend fun previewProjectRemoval(machine: String, directory: String) =
+        sessionStore.previewProjectRemoval(machine, directory)
+
+    suspend fun removeProject(target: ProjectRemoval) = sessionStore.removeProject(target)
+
+    suspend fun confirmExit(row: SessionRowUi) {
+        val current = sessionStore.sessions.value.firstOrNull { it.id == row.id }
+        check(current != null && current.canConfirmExit() && current.metadataVersion == row.summary.metadataVersion)
+        sessionStore.confirmCodexExit(row.id, current.metadataVersion)
+    }
+
     /** `DELETE /sessions/:id` with optimistic removal; 409 while active gets explicit wording (in the UI). */
     fun deleteSession(sessionId: String) {
         scope.launch {
@@ -718,11 +730,12 @@ class SessionListViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                val stillActive = error is ApiError && error.status == 409
+                val stillActive = error is ApiError && error.code == "session_active"
                 _errors.tryEmit(
                     SessionListError.DeleteFailed(
                         sessionId = sessionId,
-                        message = if (stillActive) null else error.message,
+                        message = null,
+                        hint = removalHint(error),
                         stillActive = stillActive,
                     ),
                 )
@@ -994,8 +1007,8 @@ sealed interface SessionListError {
     data class DeleteFailed(
         override val sessionId: String,
         override val message: String?,
-        /** `DELETE` answered 409 — session still active; UI shows the archive-first wording. */
         val stillActive: Boolean = false,
+        val hint: Int? = null,
     ) : SessionListError
     data class ReopenFailed(override val sessionId: String, override val message: String?, val hint: Int? = null) : SessionListError
 
@@ -1006,3 +1019,7 @@ sealed interface SessionListError {
         override val sessionId: String get() = ""
     }
 }
+
+internal fun SessionSummary.canConfirmExit(): Boolean =
+    !active && metadata?.flavor == "codex" && metadata?.codexExitUnconfirmed == true &&
+        metadata?.lifecycleState !in listOf("running", "idle")

@@ -53,6 +53,16 @@ it('disconnects through a separate action and never invokes archive', () => {
     expect(props.onArchive).not.toHaveBeenCalled()
 })
 
+it('checks an offline exit without reopening, archiving or deleting', () => {
+    const onConfirmExit = vi.fn()
+    const { props } = renderMenu({ onConfirmExit })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Confirm disconnection' }))
+    expect(onConfirmExit).toHaveBeenCalledOnce()
+    expect(props.onReopen).not.toHaveBeenCalled()
+    expect(props.onArchive).not.toHaveBeenCalled()
+    expect(props.onDelete).not.toHaveBeenCalled()
+})
+
 it('hides disconnect for unsupported or inactive sessions', () => {
     renderMenu({ sessionActive: true })
     expect(screen.queryByRole('menuitem', { name: 'Disconnect session' })).toBeNull()

@@ -185,6 +185,17 @@ describe('toSessionSummary', () => {
         expect(summary.futureScheduledMessageCount).toBe(0)
     })
 
+    it('projects disconnect capability and the pending flag without copying resume details', () => {
+        const summary = toSessionSummaryMetadata({
+            path: '/work', host: 'test', flavor: 'codex',
+            capabilities: { codexDisconnectGeneration: 'generation' },
+            codexResumePending: { machineId: 'runner', nativeSessionId: 'native' }
+        })
+        expect(summary?.codexDisconnectGeneration).toBe('generation')
+        expect(summary?.codexExitUnconfirmed).toBe(true)
+        expect(summary).not.toHaveProperty('codexResumePending')
+    })
+
     it('includes lifecycleState in summary metadata', () => {
         const summary = toSessionSummary(makeSession({
             metadata: {

@@ -94,7 +94,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
                     >
                         {title}
                     </DialogTitle>
-                    <DialogDescription className="mt-2 whitespace-pre-line text-left">
+                    <DialogDescription className="mt-2 whitespace-pre-line text-left [overflow-wrap:anywhere]">
                         {description}
                     </DialogDescription>
                 </DialogHeader>

@@ -1928,6 +1928,19 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
 
     // Set RPC handlers
     apiMachine.setRPCHandlers({
+      async verifySessionExit(id) {
+        // No stop, orphan sweep or signal. An absent PID alone is not evidence of exit.
+        const exited = () => !id.startsWith('PID-') && hasVerifiedExit(id)
+          && ![...pidToTrackedSession.values()].some(s => s.happySessionId === id || s.requestedHappySessionId === id)
+          && ![...existingSessionIdByChildPid.values()].includes(id)
+          && ![...pidToRequestedSessionId.values()].includes(id)
+          && ![...persistedResumeProcesses.values()].some(r => r.requestedSessionId === id || r.confirmedSessionId === id);
+        if (!exited()) return false;
+        const targets = await findStopSessionOrphanTargets(id, () => false);
+        if (targets === 'scan_failed' || targets.length) return false;
+        const runtimes = await readRuntimes({ strict: true });
+        return !runtimes.some(r => r.sessions[id]?.active && runtimeMayBeAlive(r)) && exited();
+      },
       spawnSession,
       stopSession,
       requestShutdown: () => requestShutdown('hapi-app')

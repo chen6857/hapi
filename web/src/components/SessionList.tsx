@@ -18,6 +18,7 @@ import { useLowRateAnimation } from '@/hooks/useLowRateAnimation'
 import { usePlatform } from '@/hooks/usePlatform'
 import { sessionArchiveMutationKey, sessionPinMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { useMutationState } from '@tanstack/react-query'
+import { DisconnectSessionDialog } from '@/components/DisconnectSessionDialog'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
 import { SessionExportDialog } from '@/components/SessionExportDialog'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog'
@@ -2427,6 +2428,12 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // The row can turn inactive before the archive request settles (the hub
     // still confirms cleanup); keep the spinner until it does.
     const canArchive = s.active || isLiveLifecycleState(s.metadata?.lifecycleState)
+    const [disconnectTarget, setDisconnectTarget] = useState<{ id: string; token: string | number } | null>(null)
+    const [disconnecting, setDisconnecting] = useState(false)
+    const generation = api && s.active && s.metadata?.flavor === 'codex'
+        ? s.metadata.codexDisconnectGeneration : undefined
+    const exitVersion = api && !canArchive && s.metadata?.flavor === 'codex' && s.metadata.codexExitUnconfirmed
+        ? s.metadataVersion : undefined
     const showQuickArchive = s.active || quickArchivePending
     const quickActionCount = (showQuickUnpin ? 1 : 0) + (showQuickArchive ? 1 : 0)
     const hasQuickAction = quickActionCount > 0
@@ -2691,6 +2698,13 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 ) : null}
             </div>
 
+            {disconnectTarget?.id === s.id && (
+                <DisconnectSessionDialog api={api} id={s.id} title={sessionName}
+                    target={disconnectTarget.token} current={generation ?? exitVersion}
+                    isPending={isPending || disconnecting} setDisconnecting={setDisconnecting}
+                    onClose={() => setDisconnectTarget(null)} />
+            )}
+
             <SessionActionMenu
                 isOpen={menuOpen}
                 onClose={() => setMenuOpen(false)}
@@ -2726,6 +2740,8 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                         })
                     }
                     : undefined}
+                onDisconnect={generation ? () => setDisconnectTarget({ id: s.id, token: generation }) : undefined}
+                onConfirmExit={exitVersion !== undefined ? () => setDisconnectTarget({ id: s.id, token: exitVersion }) : undefined}
                 onArchive={() => setArchiveOpen(true)}
                 onDissolveGroup={canDissolve ? () => setDissolveOpen(true) : undefined}
                 onReopen={cursorReopenDisabledReason ? undefined : () => void handleReopen()}

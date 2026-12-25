@@ -102,6 +102,7 @@ export { normalizeWindowsDriveRoot } from './machinePathPolicy'
 
 type MachineRpcHandlers = {
     spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>
+    verifySessionExit?: (sessionId: string) => Promise<boolean>
     stopSession: (
         sessionId: string,
         opts?: { processStartMarker?: string }
@@ -633,7 +634,7 @@ export class ApiMachineClient {
         return this.pathPolicy.isWithinSpawnRoots(resolvedCwd)
     }
 
-    setRPCHandlers({ spawnSession, stopSession, requestShutdown }: MachineRpcHandlers): void {
+    setRPCHandlers({ spawnSession, stopSession, verifySessionExit, requestShutdown }: MachineRpcHandlers): void {
         this.rpcHandlerManager.registerHandler(RPC_METHODS.ForkArchivedCodex, async (raw: unknown) => {
             const request = ForkArchivedCodexRequestSchema.parse(raw)
             const { forkArchivedCodex } = await import('@/codex/shared/archivedFork')
@@ -699,6 +700,11 @@ export class ApiMachineClient {
                         ...(result.childStarted === false ? { childStarted: false } : {}),
                     }
             }
+        })
+
+        this.rpcHandlerManager.registerHandler(RPC_METHODS.VerifySessionExit, async (params: { sessionId?: unknown }) => {
+            const id = params?.sessionId
+            return typeof id === 'string' && !!id && !!verifySessionExit && await verifySessionExit(id)
         })
 
         this.rpcHandlerManager.registerHandler(RPC_METHODS.StopSession, async (params: any) => {

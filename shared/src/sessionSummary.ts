@@ -141,6 +141,8 @@ export type SessionSummaryMetadata = {
      */
     nativeIdDedup?: NativeIdDedupIdentity
     codexImportedAt?: number | null
+    codexDisconnectGeneration?: string
+    codexExitUnconfirmed?: boolean
     lifecycleState?: string
     /** Structured contribution links (GitHub PRs, …). tiann/hapi#1160. */
     externalRefs?: ExternalRef[]
@@ -475,6 +477,8 @@ export function toSessionSummaryMetadata(metadata: Metadata | null | undefined):
         agentSessionId: getSummaryAgentSessionId(metadata),
         nativeIdDedup: resolveNativeIdDedupIdentity(metadata) ?? undefined,
         codexImportedAt: metadata.codexImportedAt,
+        codexDisconnectGeneration: metadata.capabilities?.codexDisconnectGeneration,
+        codexExitUnconfirmed: metadata.codexResumePending ? true : undefined,
         lifecycleState: metadata.lifecycleState,
         externalRefs: metadata.externalRefs,
         conversationHistory: metadata.capabilities?.conversationHistory,

@@ -31,6 +31,7 @@ import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.sessions.CursorReopenGate
 import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.sessionErrorHint
+import app.hapi.companion.feature.sessions.removalHint
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.companion.feature.newsession.CursorModels
 import app.hapi.companion.feature.sessions.inactiveSessionCanResume
@@ -2625,12 +2626,17 @@ class ChatViewModel(
                     return@launch
                 }
                 val hint = try {
-                    api.disconnectCodex(sessionId, expected.generation)
+                    if (expected.exitVersion != null) {
+                        sessionStore.confirmCodexExit(sessionId, expected.exitVersion)
+                    } else {
+                        api.disconnectCodex(sessionId, expected.generation)
+                    }
                     R.string.chat_disconnect_done
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
-                    sessionErrorHint(error) ?: if (error is ApiError && error.status == 409) {
+                    if (expected.exitVersion != null) removalHint(error, project = true)
+                    else sessionErrorHint(error) ?: if (error is ApiError && error.status == 409) {
                         R.string.chat_disconnect_blocked
                     } else R.string.chat_disconnect_unknown
                 }
@@ -2660,10 +2666,10 @@ class ChatViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                val notice = if (error is ApiError && error.status == 409) {
+                val notice = if (error is ApiError && error.code == "session_active") {
                     ChatNotice.DeleteConflictActive
                 } else {
-                    ChatNotice.DeleteFailed(error.message)
+                    ChatNotice.SessionHint(removalHint(error))
                 }
                 _events.tryEmit(ChatEvent.Notice(notice))
             } finally {
@@ -4038,9 +4044,15 @@ class ChatViewModel(
     }
 }
 
-data class DisconnectTarget(val id: String, val generation: String, val busy: Boolean)
+data class DisconnectTarget(val id: String, val generation: String, val busy: Boolean, val exitVersion: Long? = null)
 
 internal fun Session.disconnectTarget(): DisconnectTarget? {
+    if (!active && metadata?.flavor == "codex" && metadata?.codexResumePending != null &&
+        metadata?.lifecycleState !in listOf("running", "idle")
+    ) {
+        return DisconnectTarget(id, "", thinking || derivedToolWork == true || (backgroundTaskCount ?: 0) > 0 ||
+            !agentState?.requests.isNullOrEmpty(), exitVersion = metadataVersion)
+    }
     if (!active || metadata?.flavor != "codex" || metadata?.lifecycleState == "archived") return null
     val generation = metadata?.capabilities?.codexDisconnectGeneration?.takeIf { it.isNotBlank() } ?: return null
     return DisconnectTarget(

@@ -5,6 +5,7 @@ import app.hapi.data.api.HapiApi
 import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.protocol.patch.applySessionDetailPatch
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.ProjectRemoval
 import app.hapi.protocol.wire.MetadataSummary
 import app.hapi.protocol.wire.ReopenSessionResponse
 import app.hapi.protocol.wire.Session
@@ -75,6 +76,10 @@ interface SessionListStore {
 
     /** `DELETE /sessions/:id`, optimistic removal; 409 while active (restore + rethrow). */
     suspend fun deleteSession(sessionId: String)
+
+    suspend fun previewProjectRemoval(machine: String, directory: String): ProjectRemoval = error("Unsupported")
+    suspend fun removeProject(target: ProjectRemoval): Unit = error("Unsupported")
+    suspend fun confirmCodexExit(sessionId: String, metadataVersion: Long): Unit = error("Unsupported")
 
     /**
      * `POST /sessions/:id/reopen` — the returned id may differ (superseding
@@ -383,6 +388,28 @@ class SessionStore(
         }
         titleSuggestionCapability = available
         return available
+    }
+
+    override suspend fun previewProjectRemoval(machine: String, directory: String) =
+        api.previewProjectRemoval(machine, directory)
+
+    override suspend fun removeProject(target: ProjectRemoval) {
+        try {
+            api.removeProject(target)
+            val ids = target.sessions.map { it.id }.toSet()
+            updateSummaries { list -> list.filterNot { it.id in ids } }
+            _details.update { it - ids }
+        } finally {
+            scheduleRefresh()
+        }
+    }
+
+    override suspend fun confirmCodexExit(sessionId: String, metadataVersion: Long) {
+        try {
+            api.confirmCodexExit(sessionId, metadataVersion)
+        } finally {
+            scheduleRefresh()
+        }
     }
 
     override suspend fun deleteSession(sessionId: String) {

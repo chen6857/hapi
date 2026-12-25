@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { MutationObserver, useMutation, useQueryClient } from '@tanstack/react-query'
 import { isLiveLifecycleState } from '@hapi/protocol'
-import type { ApiClient } from '@/api/client'
+import { ApiError, type ApiClient, type ProjectRemoval } from '@/api/client'
+import { clearMessageWindow } from '@/lib/message-window-store'
 import type { SessionSummary } from '@/types/api'
 import { useTranslation } from '@/lib/use-translation'
 import { useAddToast } from '@/lib/toast-context'
@@ -42,6 +43,10 @@ export function ProjectGroupRow(props: {
     const queryClient = useQueryClient()
     const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null)
     const [confirmOpen, setConfirmOpen] = useState(false)
+    const [removing, setRemoving] = useState(false)
+    const machineId = props.sessions[0]?.metadata?.machineId
+    const canRemove = api && machineId && directory !== 'Other' && directory.trim()
+        && props.sessions.every(s => s.metadata?.machineId === machineId)
     const liveSessions = props.sessions.filter(isArchivable)
 
     const closeMenu = () => setMenuPoint(null)
@@ -161,7 +166,22 @@ export function ProjectGroupRow(props: {
                             {t('sessions.group.archiveAll')}
                         </button>
                     ) : null}
+                    {canRemove ? (
+                        <button type="button" role="menuitem" className={`${itemClassName} text-red-500`}
+                            onClick={run(() => setRemoving(true))}>
+                            <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                            </svg>
+                            {t('sessions.group.remove')}
+                        </button>
+                    ) : null}
                 </div>
+            ) : null}
+
+            {removing && canRemove && api && machineId ? (
+                <RemoveProjectDialog key={JSON.stringify([machineId, directory])}
+                    api={api} directory={directory} machineId={machineId} displayName={displayName}
+                    busy={liveSessions.length > 0} onClose={() => setRemoving(false)} />
             ) : null}
 
             {confirmOpen ? (
@@ -178,5 +198,68 @@ export function ProjectGroupRow(props: {
                 />
             ) : null}
         </>
+    )
+}
+
+function RemoveProjectDialog(props: {
+    api: ApiClient
+    machineId: string
+    directory: string
+    displayName: string
+    busy: boolean
+    onClose: () => void
+}) {
+    const { api, machineId, directory, displayName, busy, onClose } = props
+    const { t } = useTranslation()
+    const queryClient = useQueryClient()
+    const [target, setTarget] = useState<ProjectRemoval | null>(null)
+    const [failed, setFailed] = useState(false)
+    const [pending, setPending] = useState(false)
+    // Snapshot once per dialog. Do not silently expand a confirmed selection on refetch.
+    useEffect(() => {
+        let cancelled = false
+        api.previewProjectRemoval(machineId, directory).then(result => {
+            if (cancelled) return
+            if (result?.machineId !== machineId || result.directory !== directory || !result.sessions?.length) {
+                setFailed(true)
+                return
+            }
+            setTarget(result)
+        }).catch(() => { if (!cancelled) setFailed(true) })
+        return () => { cancelled = true }
+    }, [api, machineId, directory])
+
+    const description = failed ? t('project.remove.changed')
+        : !target ? t('project.remove.loading')
+        : t('project.remove.body', { name: displayName, n: target.sessions.length, machine: machineId, path: directory })
+    return (
+        <ConfirmDialog
+            isOpen destructive onClose={onClose}
+            title={t('sessions.group.remove')}
+            description={busy ? description + '\n\n' + t('project.remove.busy') : description}
+            confirmLabel={t('sessions.group.remove')}
+            confirmingLabel={t('project.remove.pending')}
+            isPending={pending}
+            isConfirmDisabled={!target || busy || failed}
+            onConfirm={async () => {
+                if (!target || busy || failed || pending) return
+                setPending(true)
+                try {
+                    await api.removeProject(target)
+                    for (const { id } of target.sessions) {
+                        queryClient.removeQueries({ queryKey: queryKeys.session(id) })
+                        clearMessageWindow(id)
+                    }
+                } catch (error) {
+                    const code = error instanceof ApiError ? error.code : undefined
+                    throw new Error(t(code === 'project_busy' ? 'project.remove.busy'
+                        : code === 'codex_resume_unconfirmed' ? 'dialog.confirmExit.failed'
+                        : code === 'project_changed' ? 'project.remove.changed' : 'project.remove.failed'))
+                } finally {
+                    setPending(false)
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+                }
+            }}
+        />
     )
 }
