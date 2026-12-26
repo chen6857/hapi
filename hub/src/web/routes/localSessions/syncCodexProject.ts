@@ -18,6 +18,7 @@ export async function syncCodexProject(
     if (!summaries?.success) return null
     const candidates = collectImportCandidates(store, namespace, () => engine)
     const result = { imported: 0, updated: 0, appended: 0, skipped: 0, busy: 0, conflicts: 0, failed: 0 }
+    const conflictDetails: { title: string; reason: 'multiple_owners' | 'history_mismatch' }[] = []
     const targets = new Map<string, string | null>()
     const unique = new Map(summaries.sessions.filter(row =>
         row.flavor === 'codex' && row.cwd === cwd && !('messages' in row)
@@ -27,7 +28,10 @@ export async function syncCodexProject(
         const check = projectSyncTarget(candidates, engine, machine.id, cwd, id)
         if (check.kind === 'busy') result.busy++
         else if (check.kind === 'skip') result.skipped++
-        else if (check.kind === 'conflict') result.conflicts++
+        else if (check.kind === 'conflict') {
+            result.conflicts++
+            conflictDetails.push({ title: row.title || id, reason: 'multiple_owners' })
+        }
         else targets.set(id, check.kind === 'existing' ? check.sessionId : null)
     }
     const ids = [...targets.keys()]
@@ -64,9 +68,14 @@ export async function syncCodexProject(
                 result.appended += outcome.appended ?? 0
             } else if (outcome?.action === 'unchanged') result.skipped++
             else if (outcome?.error?.code === 'session_active') result.busy++
-            else if (outcome?.error?.code === 'transcript_diverged') result.conflicts++
+            else if (outcome?.error?.code === 'transcript_diverged') {
+                result.conflicts++
+                const owner = targets.get(id)
+                const name = candidates.find(row => row.sessionId === owner)?.metadata?.name
+                conflictDetails.push({ title: typeof name === 'string' && name ? name : transcript.title || id, reason: 'history_mismatch' })
+            }
             else result.failed++
         }
     }
-    return result
+    return conflictDetails.length ? { ...result, conflictDetails } : result
 }

@@ -69,12 +69,16 @@ export function ProjectGroupRow(props: {
             if (!api || !machineId || !hasProjectScope) return
             try {
                 const {
-                    imported, skipped, failed, updated = 0, appended = 0, busy = 0, conflicts = 0
+                    imported, skipped, failed, updated = 0, appended = 0, busy = 0, conflicts = 0, conflictDetails = []
                 } = await api.syncProject(machineId, directory)
                 addToast({
                     title: displayName,
                     body: imported || updated || busy || conflicts || failed
-                        ? t('sessions.group.syncResult', { n: imported, updated, appended, s: skipped, busy, conflicts, f: failed })
+                        ? [
+                            t('sessions.group.syncResult', { n: imported, updated, appended, s: skipped, busy, conflicts, f: failed }),
+                            ...conflictDetails.map(({ title, reason }) => `${title} · ${reason === 'multiple_owners'
+                                ? t('sessions.group.syncOwners') : t('sessions.group.syncHistory')}`)
+                        ].join('\n')
                         : t('sessions.group.syncEmpty'),
                     sessionId: '', url: ''
                 })

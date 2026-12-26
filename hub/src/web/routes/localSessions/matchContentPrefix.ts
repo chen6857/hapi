@@ -138,7 +138,45 @@ function alignStoredPrefix(stored: KeyEntry[], transcript: KeyEntry[]): number |
     return lastConsumed
 }
 
+// Older desktop imports can be followed by a full CLI replay of the same
+// turns. Only fold the replay for comparison. Never rewrite stored rows.
+function foldCodexReplay(
+    rows: StoredMessage[], stored: KeyEntry[], source: KeyEntry[], id: string
+): KeyEntry[] | null {
+    const prefix = `codex-desktop:${id}:`
+    const boundary = rows.findIndex(row => !row.localId?.startsWith(prefix))
+    if (boundary <= 0) return null
+    const count = stored.findIndex(k => k.messageIndex >= boundary)
+    if (count < 4 || stored.length < count * 2 || source.length < count) return null
+
+    const replies = new Set<string>()
+    for (let i = 0; i < count; i++) {
+        const original = stored[i]!
+        const replay = stored[count + i]!
+        if (original.key !== source[i]!.key || (i === 0 && original.key !== replay.key)) return null
+        const first = rows[original.messageIndex]!
+        const second = rows[replay.messageIndex]!
+        const role = asRecord(first.content)?.role
+        if (role !== asRecord(second.content)?.role) return null
+        if (role === 'agent') {
+            if (original.key !== replay.key || !second.localId?.startsWith(`codex:${id}:`)
+                || !second.localId.endsWith(':agent_message')) return null
+            replies.add(original.key)
+        } else if (role === 'user') {
+            // Replayed user text can lose attachment markup. The imported
+            // copy already matched the source exactly, including attachments.
+            if (asRecord(asRecord(second.content)?.meta)?.sentFrom !== 'cli'
+                || !second.localId?.match(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i)) return null
+        } else return null
+    }
+    if (replies.size < 2 || asRecord(rows[stored[count - 1]!.messageIndex]!.content)?.role !== 'agent') return null
+    // Keep replay row positions for tail accounting. Every later message
+    // must still pass the normal prefix checks, including past appends.
+    return stored.slice(count).map((entry, i) => i < count ? { ...entry, key: stored[i]!.key } : entry)
+}
+
 export function matchContentPrefix(options: {
+    codexProjectOwner?: string | null
     candidates: ImportCandidate[]
     transcript: LocalTranscript
     nativeIdKeys: string[]
@@ -182,7 +220,12 @@ export function matchContentPrefix(options: {
     for (const candidate of ordered) {
         const storedMessages = options.getAllMessages(candidate.sessionId)
         const storedKeys = comparableKeys(storedMessages, compareKey)
-        const lastConsumed = alignStoredPrefix(storedKeys, transcriptKeys)
+        let lastConsumed = alignStoredPrefix(storedKeys, transcriptKeys)
+        if (lastConsumed === null && options.codexProjectOwner === candidate.sessionId
+            && candidate.metadata?.codexSessionId === transcript.id) {
+            const folded = foldCodexReplay(storedMessages, storedKeys, transcriptKeys, transcript.id)
+            if (folded) lastConsumed = alignStoredPrefix(folded, transcriptKeys)
+        }
         if (lastConsumed === null) continue
         // Uncompared rows (tools, usage) stored after the last compared one are
         // already in HAPI: skip as many transcript rows, up to its next compared row.

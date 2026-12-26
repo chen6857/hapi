@@ -119,6 +119,8 @@ export default {
   'sessions.group.sync': 'Синхронизировать сеансы',
   'sessions.group.syncing': 'Синхронизация…',
   'sessions.group.syncEmpty': 'Нет новых сеансов или сообщений',
+  'sessions.group.syncOwners': 'Несколько исходных сеансов',
+  'sessions.group.syncHistory': 'Не удалось сопоставить историю',
   'sessions.group.syncResult': 'Новых {n}, обновлено {updated}, добавлено сообщений {appended}. Пропущено {s}, занято {busy}, конфликтов {conflicts}, ошибок {f}.',
   'sessions.group.syncError': 'Ошибка синхронизации. Проверьте версию Hub и подключение Runner.',
   'sessions.group.remove': 'Удалить проект',

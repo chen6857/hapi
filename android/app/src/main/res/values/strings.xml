@@ -1119,6 +1119,8 @@
     <string name="sync_project">Sync sessions</string>
     <string name="syncing_project">Syncing sessions…</string>
     <string name="sync_project_empty">No new Codex sessions or messages</string>
+    <string name="sync_project_owners">Multiple original sessions</string>
+    <string name="sync_project_history">History could not be aligned safely</string>
     <string name="sync_project_result">New %1$d, updated %2$d, messages appended %3$d. Skipped %4$d, busy %5$d, conflicts %6$d, failed %7$d.</string>
     <string name="sync_project_error">Sync failed. Check the Hub version and Runner connection, then retry.</string>
     <string name="project_actions">Project actions</string>

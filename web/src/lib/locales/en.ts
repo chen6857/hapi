@@ -184,6 +184,8 @@ export default {
   'sessions.group.sync': 'Sync sessions',
   'sessions.group.syncing': 'Syncing sessions…',
   'sessions.group.syncEmpty': 'No new Codex sessions or messages',
+  'sessions.group.syncOwners': 'Multiple original sessions',
+  'sessions.group.syncHistory': 'History could not be aligned safely',
   'sessions.group.syncResult': 'New {n}, updated {updated}, messages appended {appended}. Skipped {s}, busy {busy}, conflicts {conflicts}, failed {f}.',
   'sessions.group.syncError': 'Sync failed. Check the Hub version and Runner connection, then retry.',
   'sessions.group.remove': 'Remove project',

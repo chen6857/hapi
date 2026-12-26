@@ -60,8 +60,9 @@ class HapiApiTest {
     private fun lastRequestBody() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
 
     @Test fun incrementalSyncReportsAppendedMessagesAndConflicts() {
-        server.enqueue(ok("""{"imported":0,"skipped":1,"failed":0,"updated":2,"appended":5,"busy":3,"conflicts":4}"""))
+        server.enqueue(ok("""{"imported":0,"skipped":1,"failed":0,"updated":2,"appended":5,"busy":3,"conflicts":4,"conflictDetails":[{"title":"Old","reason":"history_mismatch"}]}"""))
         val result = runBlocking { session.api.syncProject("mac", "/work") }
+        assertEquals("Old", result.conflictDetails.single().title)
         assertEquals(listOf(2, 5, 3, 4), listOf(result.updated, result.appended, result.busy, result.conflicts))
     }
 

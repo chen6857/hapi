@@ -99,10 +99,10 @@ android {
         applicationId = "run.hapi.companion"
         minSdk = 26
         targetSdk = 36
-        // Local f6 must upgrade the signed f5 APK (123) even before the release commit.
-        versionCode = if (officialBuild) requireNotNull(gitCommitCount) else maxOf(124, gitCommitCount ?: 1)
+        // Local f7 must upgrade the signed f6 APK (124) even before the release commit.
+        versionCode = if (officialBuild) requireNotNull(gitCommitCount) else maxOf(125, gitCommitCount ?: 1)
         // Tracks the hapi CLI/hub release train.
-        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.4-f6").get()
+        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.4-f7").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

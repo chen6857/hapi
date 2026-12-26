@@ -327,6 +327,7 @@ export function runLocalImportSync(options: {
                 const result = matchContentPrefix({
                     candidates,
                     transcript,
+                    codexProjectOwner: sync?.expectedId,
                     nativeIdKeys: [...source.nativeIdKeys],
                     sourceMachineId: machine.id,
                     compareKey: source.match.compareKey,

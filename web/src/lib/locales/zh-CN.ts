@@ -184,6 +184,8 @@ export default {
   'sessions.group.sync': '同步会话',
   'sessions.group.syncing': '正在同步会话…',
   'sessions.group.syncEmpty': '没有可追加的 Codex 会话或消息',
+  'sessions.group.syncOwners': '匹配到多个原会话',
+  'sessions.group.syncHistory': '历史记录无法安全对齐',
   'sessions.group.syncResult': '新增 {n} 个会话，更新 {updated} 个，追加 {appended} 条消息。跳过 {s} 个，忙碌 {busy} 个，冲突 {conflicts} 个，失败 {f} 个。',
   'sessions.group.syncError': '同步失败，请检查 Hub 版本和 Runner 连接后重试。',
   'sessions.group.remove': '移除项目',

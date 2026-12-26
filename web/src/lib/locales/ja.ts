@@ -145,6 +145,8 @@ export default {
   'sessions.group.sync': 'セッションを同期',
   'sessions.group.syncing': '同期中…',
   'sessions.group.syncEmpty': '新しいセッションやメッセージはありません',
+  'sessions.group.syncOwners': '元のセッションが複数あります',
+  'sessions.group.syncHistory': '履歴を安全に照合できません',
   'sessions.group.syncResult': '新規 {n}、更新 {updated}、追加メッセージ {appended}。スキップ {s}、実行中 {busy}、競合 {conflicts}、失敗 {f}。',
   'sessions.group.syncError': '同期できません。Hub のバージョンと Runner の接続を確認してください。',
   'sessions.group.remove': 'プロジェクトを削除',

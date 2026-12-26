@@ -1108,6 +1108,8 @@
     <string name="sync_project">セッションを同期</string>
     <string name="syncing_project">同期中…</string>
     <string name="sync_project_empty">新しいセッションやメッセージはありません</string>
+    <string name="sync_project_owners">元のセッションが複数あります</string>
+    <string name="sync_project_history">履歴を安全に照合できません</string>
     <string name="sync_project_result">新規 %1$d、更新 %2$d、追加メッセージ %3$d。スキップ %4$d、実行中 %5$d、競合 %6$d、失敗 %7$d。</string>
     <string name="sync_project_error">同期できません。Hub のバージョンと Runner の接続を確認してください。</string>
     <string name="project_actions">プロジェクトの操作</string>

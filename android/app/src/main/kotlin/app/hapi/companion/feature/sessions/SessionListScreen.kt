@@ -401,7 +401,14 @@ fun SessionListScreen(
                                     R.string.sync_project_result,
                                     result.imported, result.updated, result.appended, result.skipped,
                                     result.busy, result.conflicts, result.failed,
-                                )
+                                ) + result.conflictDetails.joinToString("") { detail ->
+                                    val reason = if (detail.reason == "multiple_owners") {
+                                        R.string.sync_project_owners
+                                    } else {
+                                        R.string.sync_project_history
+                                    }
+                                    "\n${detail.title} · ${context.getString(reason)}"
+                                }
                             }
                         } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
                             throw cancel

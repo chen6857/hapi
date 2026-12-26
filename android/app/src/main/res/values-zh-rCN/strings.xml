@@ -1119,6 +1119,8 @@
     <string name="sync_project">同步会话</string>
     <string name="syncing_project">正在同步会话…</string>
     <string name="sync_project_empty">没有可追加的 Codex 会话或消息</string>
+    <string name="sync_project_owners">匹配到多个原会话</string>
+    <string name="sync_project_history">历史记录无法安全对齐</string>
     <string name="sync_project_result">新增 %1$d 个会话，更新 %2$d 个，追加 %3$d 条消息。跳过 %4$d 个，忙碌 %5$d 个，冲突 %6$d 个，失败 %7$d 个。</string>
     <string name="sync_project_error">同步失败，请检查 Hub 版本和 Runner 连接后重试。</string>
     <string name="project_actions">项目操作</string>

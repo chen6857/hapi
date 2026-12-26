@@ -1799,6 +1799,7 @@ export class ApiClient {
     async syncProject(machineId: string, directory: string): Promise<{
         imported: number; skipped: number; failed: number
         updated?: number; appended?: number; busy?: number; conflicts?: number
+        conflictDetails?: { title: string; reason: string }[]
     }> {
         return this.request('/api/projects/sync', {
             method: 'POST', body: JSON.stringify({ machineId, directory })

@@ -49,9 +49,12 @@ it('syncs the exact project immediately without a picker or destructive calls', 
 
 it('reports appended messages even when no new session was created', async () => {
     const api = await openMenu()
-    const stats = { imported: 0, updated: 1, appended: 4, busy: 2, conflicts: 1, skipped: 0, failed: 0 }
+    const stats = { imported: 0, updated: 1, appended: 4, busy: 2, conflicts: 1, skipped: 0, failed: 0,
+        conflictDetails: [{ title: 'Old', reason: 'history_mismatch' }]
+    }
     api.syncProject.mockResolvedValueOnce(stats)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Sync sessions' }))
+    expect(await screen.findByText(/Old · History could not be aligned safely/)).toBeTruthy()
     expect(await screen.findByText(/updated 1, messages appended 4.*busy 2, conflicts 1/)).toBeTruthy()
 })
 

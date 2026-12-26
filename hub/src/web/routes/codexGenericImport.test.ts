@@ -291,7 +291,7 @@ describe('Codex generic import', () => {
         expect(latest.slice(2).map(m => m.content)).toEqual(transcript.messages.slice(2).map(m => m.content))
         expect(await run()).toMatchObject({ updated: 0, appended: 0, skipped: 1 })
         transcript.messages[0]!.content = codexUserMessage('history rewritten')
-        expect(await run()).toMatchObject({ conflicts: 1, updated: 0, appended: 0 })
+        expect(await run()).toMatchObject({ conflicts: 1, updated: 0, appended: 0, conflictDetails: [{ reason: 'history_mismatch' }] })
         transcript.messages.splice(0, 4, ...fixtureTranscript().messages)
         expect(await run()).toMatchObject({ conflicts: 1, updated: 0, appended: 0 })
         expect(read()).toEqual(latest)

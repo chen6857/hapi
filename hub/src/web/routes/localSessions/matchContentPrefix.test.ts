@@ -478,3 +478,36 @@ describe('contentPrefix match', () => {
         expect(failure({ message: 'Codex error: boom', id: 'x' })).not.toBeNull()
     })
 })
+describe('project-only desktop import followed by CLI replay', () => {
+    const start = [userContent('first'), agentContent('1', 'one'), userContent('with attachment'), agentContent('2', 'two')]
+    const next = [userContent('next'), agentContent('3', 'three')]
+    const imported = start.map((c, i) => storedMessage(`codex-desktop:${NATIVE_ID}:${i}`, c))
+    const live = [start[0], start[1], userContent('attachment'), start[3], ...next].map((c, i) =>
+        storedMessage(i % 2 ? `codex:${NATIVE_ID}:${i}:agent_message` : `00000000-0000-4000-8000-00000000000${i}`, c))
+    const rows = [...imported, ...live]
+    const source = [...start, ...next, userContent('latest')]
+    const run = (history = rows, messages = source, owner = 'hapi-1') => matchContentPrefix({
+        candidates: [candidate({ metadata: { codexSessionId: NATIVE_ID, machineId: 'mac' } })],
+        sourceMachineId: 'mac', nativeIdKeys: KEYS, compareKey: codexCompareKey,
+        codexProjectOwner: owner, transcript: codexTranscript(messages), getAllMessages: () => history
+    })
+
+    it('appends only unseen rows and recognizes a previous append', () => {
+        expect(run()).toMatchObject({ status: 'ok', deltaStartIndex: 6 })
+        expect(run([...rows, storedMessage('codex-desktop:thread-1:6', source[6])]))
+            .toMatchObject({ status: 'ok', deltaStartIndex: 7 })
+    })
+
+    it('rejects different owners, unproven replay, altered answers, edits and rewinds', () => {
+        expect(run(rows, source, 'other').status).toBe('transcript_diverged')
+        for (const i of [0, 4, 5, 7]) {
+            const changed = rows.map((m, j) => j === i ? { ...m, localId: 'other' } : m)
+            expect(run(changed).status).toBe('transcript_diverged')
+        }
+        for (const i of [1, 5, 9]) {
+            const edited = rows.map((m, j) => j === i ? { ...m, content: agentContent('1', 'changed') } : m)
+            expect(run(edited).status).toBe('transcript_diverged')
+        }
+        expect(run(rows, source.slice(0, 5)).status).toBe('transcript_diverged')
+    })
+})
