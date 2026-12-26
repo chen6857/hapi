@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { zstdCompressSync } from 'node:zlib'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from '@hapi/protocol'
+import { codexLocalSessionSource } from './localSessions/sources/codex'
 import { archiveLocalCodexSession, listLocalCodexSessionSummaries, listLocalCodexSessionsWithMessages, listLocalCodexSessionsWithMessagesByIds } from './codexSessions'
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -41,6 +42,26 @@ describe('archiveLocalCodexSession', () => {
         expect(readFileSync(result.archivedPath, 'utf-8')).toContain('session_meta')
 
         rmSync(root, { recursive: true, force: true })
+    })
+
+    it('project scan finds old threads beyond 200 without including archived or nested sessions', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'codex-project-'))
+        process.env.CODEX_HOME = root
+        try {
+            for (const dir of ['sessions', 'archived_sessions']) mkdirSync(join(root, dir))
+            for (let n = 0; n < 203; n++) {
+                const file = join(root, n === 202 ? 'archived_sessions' : 'sessions', `rollout-${n}.jsonl`)
+                const cwd = n === 201 ? '/proj/sub' : '/proj'
+                writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id: String(n), cwd } })
+                    + '\n' + JSON.stringify(responseUserLine('hello')))
+            }
+            const rows = await codexLocalSessionSource.list({ cwd: '/proj', sessionIds: null, projectOnly: true })
+            expect(rows).toHaveLength(201)
+            expect(rows.every(row => row.cwd === '/proj' && row.id !== '202')).toBe(true)
+            expect(listLocalCodexSessionSummaries()).toHaveLength(200)
+        } finally {
+            rmSync(root, { recursive: true, force: true })
+        }
     })
 
     it('refuses to archive when the caller denies the session', async () => {

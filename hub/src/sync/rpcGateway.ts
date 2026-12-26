@@ -674,6 +674,7 @@ export class RpcGateway {
     }
 
     async listLocalSessionsForMachine(machineId: string, params: {
+        projectOnly?: boolean
         flavor: LocalSessionFlavor
         cwd?: string | null
         sessionIds?: string[] | null
@@ -681,7 +682,10 @@ export class RpcGateway {
         const result = await this.machineRpc(
             machineId,
             RPC_METHODS.ListLocalSessions,
-            { flavor: params.flavor, cwd: params.cwd ?? null, sessionIds: params.sessionIds ?? undefined },
+            {
+                flavor: params.flavor, cwd: params.cwd ?? null, sessionIds: params.sessionIds ?? undefined,
+                ...(params.projectOnly ? { projectOnly: true } : {})
+            },
             MODEL_LIST_RPC_TIMEOUT_MS
         )
         return ListLocalSessionsRpcResponseSchema.parse(result)

@@ -5,6 +5,7 @@ import app.hapi.data.api.HapiApi
 import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.protocol.patch.applySessionDetailPatch
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.ProjectSyncResult
 import app.hapi.protocol.wire.ProjectRemoval
 import app.hapi.protocol.wire.MetadataSummary
 import app.hapi.protocol.wire.ReopenSessionResponse
@@ -77,6 +78,7 @@ interface SessionListStore {
     /** `DELETE /sessions/:id`, optimistic removal; 409 while active (restore + rethrow). */
     suspend fun deleteSession(sessionId: String)
 
+    suspend fun syncProject(machine: String, directory: String): ProjectSyncResult = error("Unsupported")
     suspend fun previewProjectRemoval(machine: String, directory: String): ProjectRemoval = error("Unsupported")
     suspend fun removeProject(target: ProjectRemoval): Unit = error("Unsupported")
     suspend fun confirmCodexExit(sessionId: String, metadataVersion: Long): Unit = error("Unsupported")
@@ -389,6 +391,13 @@ class SessionStore(
         titleSuggestionCapability = available
         return available
     }
+
+    override suspend fun syncProject(machine: String, directory: String): ProjectSyncResult =
+        try {
+            api.syncProject(machine, directory)
+        } finally {
+            scheduleRefresh()
+        }
 
     override suspend fun previewProjectRemoval(machine: String, directory: String) =
         api.previewProjectRemoval(machine, directory)

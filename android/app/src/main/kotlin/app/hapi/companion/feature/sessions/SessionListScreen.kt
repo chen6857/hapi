@@ -164,6 +164,7 @@ fun SessionListScreen(
     var sheetRow by remember { mutableStateOf<SessionRowUi?>(null) }
     var renameRow by remember { mutableStateOf<SessionRowUi?>(null) }
     var deleteRow by remember { mutableStateOf<SessionRowUi?>(null) }
+    var syncing by remember(viewModel) { mutableStateOf(emptySet<RemovalScope>()) }
     var projectMenu by remember(viewModel) { mutableStateOf<RemovalScope?>(null) }
     var removeTarget by remember(viewModel) { mutableStateOf<RemovalScope?>(null) }
     var exitRow by remember(viewModel) { mutableStateOf<SessionRowUi?>(null) }
@@ -381,6 +382,32 @@ fun SessionListScreen(
     projectMenu?.let { project ->
         ModalBottomSheet(onDismissRequest = { projectMenu = null }) {
             Text(project.directory, modifier = Modifier.padding(16.dp))
+            SheetAction(
+                stringResource(if (project in syncing) R.string.syncing_project else R.string.sync_project),
+                enabled = project !in syncing,
+            ) {
+                projectMenu = null
+                if (project !in syncing) {
+                    syncing = syncing + project
+                    scope.launch {
+                        val message = try {
+                            val result = viewModel.syncProject(project.machine, project.directory)
+                            if (result.failed == 0 && result.imported == 0) {
+                                context.getString(R.string.sync_project_empty)
+                            } else {
+                                context.getString(R.string.sync_project_result, result.imported, result.skipped, result.failed)
+                            }
+                        } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            context.getString(R.string.sync_project_error)
+                        } finally {
+                            syncing = syncing - project
+                        }
+                        snackbarHostState.showSnackbar(message)
+                    }
+                }
+            }
             SheetAction(stringResource(R.string.remove_project), destructive = true, onClick = {
                 projectMenu = null
                 removeTarget = project
@@ -483,7 +510,7 @@ private fun SessionRows(
                     Modifier.fillMaxWidth().combinedClickable(
                         role = androidx.compose.ui.semantics.Role.Button,
                         onClick = { onToggleFolder(key) },
-                        onLongClickLabel = stringResource(R.string.remove_project),
+                        onLongClickLabel = stringResource(R.string.project_actions),
                         onLongClick = if (machine.isNullOrBlank() || directory.isNullOrBlank() || directory == "Other") null
                             else ({ onProjectMenu(RemovalScope(machine, directory)) }),
                     ).semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),

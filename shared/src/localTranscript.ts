@@ -87,6 +87,7 @@ export const LocalTranscriptSchema = LocalTranscriptSummarySchema.extend({
 export type LocalTranscript = z.infer<typeof LocalTranscriptSchema>
 
 export const ListLocalSessionsRpcRequestSchema = z.object({
+    projectOnly: z.boolean().optional(),
     flavor: z.enum(LOCAL_SESSION_FLAVORS),
     cwd: z.string().nullable().optional(),
     sessionIds: z.array(z.string().min(1)).max(MAX_LOCAL_SESSION_IMPORTS).optional()

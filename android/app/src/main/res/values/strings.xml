@@ -1116,4 +1116,10 @@
     <string name="remove_busy">Online sessions, pending messages or tasks must be resolved first.</string>
     <string name="remove_upgrade">This feature requires the f4 Hub. Upgrade the Hub and retry.</string>
     <string name="remove_unknown">Could not confirm the result. Refresh and check the session list.</string>
+    <string name="sync_project">Sync sessions</string>
+    <string name="syncing_project">Syncing sessions…</string>
+    <string name="sync_project_empty">No new Codex sessions in this project</string>
+    <string name="sync_project_result">Imported %1$d, skipped %2$d, failed %3$d</string>
+    <string name="sync_project_error">Sync failed. Check the Hub version and Runner connection, then retry.</string>
+    <string name="project_actions">Project actions</string>
 </resources>

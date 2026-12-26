@@ -36,6 +36,7 @@ export type LocalImportOutcome = {
 }
 
 export type LocalImportRequestContext = {
+    createOnly?: boolean
     launch?: LocalImportLaunchConfig
     /** Extra metadata from the request body (Codex preferredPermissionMode). */
     requestMetadata?: Record<string, unknown>
@@ -306,6 +307,14 @@ export function runLocalImportSync(options: {
             let delta: LocalTranscript['messages']
             if (source.match.strategy === 'contentPrefix') {
                 const candidates = collectImportCandidates(store, namespace, () => engine)
+                // Recheck after acquiring the native thread lock. Project sync must
+                // never append to, reconfigure or revive an existing Hub session.
+                if (request.createOnly && (target || candidates.some(({ metadata }) =>
+                    (!metadata?.machineId || metadata.machineId === machine.id)
+                    && source.nativeIdKeys.some(key => metadata?.[key] === transcript.id)
+                ))) {
+                    return { sessionId: transcript.id, action: 'unchanged' }
+                }
                 const result = matchContentPrefix({
                     candidates,
                     transcript,

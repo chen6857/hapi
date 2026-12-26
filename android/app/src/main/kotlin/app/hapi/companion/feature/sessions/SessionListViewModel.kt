@@ -711,6 +711,8 @@ class SessionListViewModel(
     suspend fun suggestSessionTitle(sessionId: String): String =
         sessionStore.suggestSessionTitle(sessionId)
 
+    suspend fun syncProject(machine: String, directory: String) = sessionStore.syncProject(machine, directory)
+
     suspend fun previewProjectRemoval(machine: String, directory: String) =
         sessionStore.previewProjectRemoval(machine, directory)
 

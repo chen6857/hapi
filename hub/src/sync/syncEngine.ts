@@ -8222,6 +8222,7 @@ export class SyncEngine {
     }
 
     async listLocalSessionsForMachine(machineId: string, params: {
+        projectOnly?: boolean
         flavor: LocalSessionFlavor
         cwd?: string | null
         sessionIds?: string[] | null

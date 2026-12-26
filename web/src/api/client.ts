@@ -1796,6 +1796,12 @@ export class ApiClient {
         })
     }
 
+    async syncProject(machineId: string, directory: string): Promise<{ imported: number; skipped: number; failed: number }> {
+        return this.request('/api/projects/sync', {
+            method: 'POST', body: JSON.stringify({ machineId, directory })
+        })
+    }
+
     async previewProjectRemoval(machineId: string, directory: string): Promise<ProjectRemoval> {
         return this.request('/api/projects/removal-preview', {
             method: 'POST', body: JSON.stringify({ machineId, directory })

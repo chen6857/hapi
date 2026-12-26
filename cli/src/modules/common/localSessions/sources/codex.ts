@@ -12,10 +12,12 @@ function toItem(session: CodexLocalSessionSummary | CodexLocalSessionWithMessage
 
 export const codexLocalSessionSource: CliLocalSessionSource = {
     flavor: 'codex',
-    list: ({ sessionIds }) => {
+    list: ({ sessionIds, projectOnly, cwd }) => {
+        if (projectOnly && !cwd) throw new Error('Project directory required')
         const sessions = sessionIds
             ? listLocalCodexSessionsWithMessagesByIds(new Set(sessionIds))
-            : listLocalCodexSessionSummaries()
-        return sessions.map((session) => toItem(session)) as Array<LocalTranscriptSummary | LocalTranscript>
+            : listLocalCodexSessionSummaries(projectOnly ? Infinity : undefined)
+        const scoped = projectOnly ? sessions.filter(session => session.cwd === cwd) : sessions
+        return scoped.map((session) => toItem(session)) as Array<LocalTranscriptSummary | LocalTranscript>
     }
 }

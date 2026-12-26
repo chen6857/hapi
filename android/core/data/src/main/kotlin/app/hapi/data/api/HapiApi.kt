@@ -25,6 +25,7 @@ import app.hapi.protocol.wire.GitCommandResponse
 import app.hapi.protocol.wire.GrokModelsResponse
 import app.hapi.protocol.wire.GrokReasoningEffortResponse
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.ProjectSyncResult
 import app.hapi.protocol.wire.ProjectRemoval
 import app.hapi.protocol.wire.HubHealthResponse
 import app.hapi.protocol.wire.KimiModelsResponse
@@ -639,6 +640,15 @@ class HapiApi internal constructor(
             "POST",
             url("api", "sessions", sessionId, "model-error", action).build(),
             jsonBody(buildJsonObject { put("eventId", eventId) }),
+        )
+    }
+
+    suspend fun syncProject(machine: String, directory: String): ProjectSyncResult {
+        require(machine.isNotBlank() && directory.isNotBlank() && directory != "Other")
+        return request<ProjectSyncResult>(
+            "POST", url("api", "projects", "sync").build(),
+            jsonBody(buildJsonObject { put("machineId", machine); put("directory", directory) }),
+            tier = CallTimeoutTier.ARCHIVE,
         )
     }
 

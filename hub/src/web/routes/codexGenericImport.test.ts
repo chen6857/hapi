@@ -158,6 +158,48 @@ describe('Codex generic import', () => {
         for (const store of stores.splice(0)) store.close()
     })
 
+    it('only imports missing threads, including on concurrent project syncs', async () => {
+        const store = new Store(':memory:')
+        stores.push(store)
+        const engine = createImportSyncEngine(store, [
+            machine('mac', [], ['codex-project-sync']), machine('old'),
+            { ...machine('foreign'), namespace: 'other' }
+        ])
+        const cwd = '/work/project'
+        const batches: string[][] = []
+        engine.listLocalSessionsForMachine = async (id, params) => {
+            expect(id).toBe('mac')
+            expect(params.projectOnly).toBe(true)
+            expect(params.cwd).toBe(cwd)
+            const summary = { ...fixtureSummary(), cwd }
+            if (!params.sessionIds) return { success: true, sessions: [
+                summary, summary, { ...summary, cwd: cwd + '/sub', id: 'nested' },
+                { ...summary, id: 'moved' }, { ...summary, id: 'gone' }
+            ] }
+            batches.push(params.sessionIds)
+            return { success: true, sessions: [
+                { ...fixtureTranscript(), cwd }, { ...fixtureTranscript(), cwd: '/wrong', id: 'moved' }
+            ] }
+        }
+        const app = harnessApp(store, engine)
+        const sync = (machineId = 'mac') => app.request('/api/projects/sync', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ machineId, directory: cwd })
+        })
+        expect((await sync('foreign')).status).toBe(503)
+        expect((await sync('old')).status).toBe(503)
+        expect((await sync('')).status).toBe(400)
+        const results = await Promise.all([sync(), sync()].map(async r => (await r).json()))
+        expect(results).toContainEqual({ imported: 1, skipped: 0, failed: 2 })
+        expect(results).toContainEqual({ imported: 0, skipped: 1, failed: 2 })
+        const initial = store.sessions.getSessionsByNamespace('default')
+        expect(initial).toHaveLength(1)
+        expect(initial[0]?.active).toBeFalsy()
+        expect(await (await sync()).json()).toEqual({ imported: 0, skipped: 1, failed: 2 })
+        expect(batches.at(-1)).toEqual(['moved', 'gone'])
+        expect(store.sessions.getSessionsByNamespace('default')).toEqual(initial)
+    })
+
     it('never reads the hub\'s own CODEX_HOME', async () => {
         const codexHome = mkdtempSync(join(tmpdir(), 'hapi-codex-x1-hub-disk-'))
         process.env.CODEX_HOME = codexHome

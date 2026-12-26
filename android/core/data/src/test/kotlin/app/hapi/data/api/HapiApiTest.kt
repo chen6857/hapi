@@ -59,6 +59,16 @@ class HapiApiTest {
 
     private fun lastRequestBody() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
 
+    @Test fun syncProjectOnlySendsTheSelectedScope() {
+        server.enqueue(ok("""{"imported":3,"skipped":2,"failed":1}"""))
+        val result = runBlocking { session.api.syncProject("mac", "/work") }
+        assertEquals(listOf(3, 2, 1), listOf(result.imported, result.skipped, result.failed))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/projects/sync", request.path)
+        assertEquals("""{"machineId":"mac","directory":"/work"}""", request.body.readUtf8())
+    }
+
     @Test fun projectRemovalPreservesHubSnapshotAndNeverFallsBackToSingleDeletes() {
         val snapshot = """{"machineId":"mac","directory":"/work","sessions":[{"id":"s","metadataVersion":3,"agentStateVersion":0,"contentRevision":0,"lastSeq":12,"updatedAt":4444444444444}]}"""
         server.enqueue(ok(snapshot))

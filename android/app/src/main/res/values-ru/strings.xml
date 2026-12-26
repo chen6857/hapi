@@ -1119,4 +1119,10 @@
     <string name="chat_writer_conflict">Освободите блокировку записи в другом клиенте и повторите попытку.</string>
     <string name="chat_session_offline">Сеанс не в сети. Подключитесь повторно.</string>
     <string name="chat_session_archived">Сеанс в архиве. Откройте его снова.</string>
+    <string name="sync_project">Синхронизировать сеансы</string>
+    <string name="syncing_project">Синхронизация…</string>
+    <string name="sync_project_empty">Нет новых сеансов Codex</string>
+    <string name="sync_project_result">Добавлено %1$d, пропущено %2$d, ошибок %3$d</string>
+    <string name="sync_project_error">Ошибка синхронизации. Проверьте версию Hub и подключение Runner.</string>
+    <string name="project_actions">Действия с проектом</string>
 </resources>

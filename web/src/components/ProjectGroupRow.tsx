@@ -13,7 +13,7 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { sessionArchiveMutationKey } from '@/hooks/mutations/useSessionActions'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { ArchiveIcon, CopyIcon, PlusIcon } from '@/components/icons'
+import { ArchiveIcon, CopyIcon, PlusIcon, RefreshIcon } from '@/components/icons'
 
 // Same liveness the hub archive route accepts.
 export function isArchivable(session: SessionSummary): boolean {
@@ -45,7 +45,7 @@ export function ProjectGroupRow(props: {
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [removing, setRemoving] = useState(false)
     const machineId = props.sessions[0]?.metadata?.machineId
-    const canRemove = api && machineId && directory !== 'Other' && directory.trim()
+    const hasProjectScope = api && machineId && directory !== 'Other' && directory.trim()
         && props.sessions.every(s => s.metadata?.machineId === machineId)
     const liveSessions = props.sessions.filter(isArchivable)
 
@@ -61,6 +61,26 @@ export function ProjectGroupRow(props: {
         onLongPress: (point) => {
             haptic.impact('medium')
             setMenuPoint(point)
+        }
+    })
+
+    const sync = useMutation({
+        mutationFn: async () => {
+            if (!api || !machineId || !hasProjectScope) return
+            try {
+                const { imported, skipped, failed } = await api.syncProject(machineId, directory)
+                addToast({
+                    title: displayName,
+                    body: imported || failed
+                        ? t('sessions.group.syncResult', { n: imported, s: skipped, f: failed })
+                        : t('sessions.group.syncEmpty'),
+                    sessionId: '', url: ''
+                })
+            } catch {
+                addToast({ title: displayName, body: t('sessions.group.syncError'), sessionId: '', url: '' })
+            } finally {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+            }
         }
     })
 
@@ -160,13 +180,20 @@ export function ProjectGroupRow(props: {
                             {t('sessions.group.new')}
                         </button>
                     ) : null}
+                    {hasProjectScope ? (
+                        <button type="button" role="menuitem" className={itemClassName}
+                            disabled={sync.isPending} onClick={run(() => sync.mutate())}>
+                            <RefreshIcon className={iconClassName} />
+                            {t(sync.isPending ? 'sessions.group.syncing' : 'sessions.group.sync')}
+                        </button>
+                    ) : null}
                     {api && liveSessions.length > 0 ? (
                         <button type="button" role="menuitem" className={itemClassName} onClick={run(() => setConfirmOpen(true))}>
                             <ArchiveIcon className={iconClassName} />
                             {t('sessions.group.archiveAll')}
                         </button>
                     ) : null}
-                    {canRemove ? (
+                    {hasProjectScope ? (
                         <button type="button" role="menuitem" className={`${itemClassName} text-red-500`}
                             onClick={run(() => setRemoving(true))}>
                             <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -178,7 +205,7 @@ export function ProjectGroupRow(props: {
                 </div>
             ) : null}
 
-            {removing && canRemove && api && machineId ? (
+            {removing && hasProjectScope && api && machineId ? (
                 <RemoveProjectDialog key={JSON.stringify([machineId, directory])}
                     api={api} directory={directory} machineId={machineId} displayName={displayName}
                     busy={liveSessions.length > 0} onClose={() => setRemoving(false)} />

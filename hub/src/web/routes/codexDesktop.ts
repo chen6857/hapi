@@ -5,6 +5,9 @@ import type { LocalTranscript, LocalTranscriptSummary } from '@hapi/protocol/loc
 import type { Machine, SyncEngine } from '../../sync/syncEngine'
 import type { Store } from '../../store'
 import type { WebAppEnv } from '../middleware/auth'
+import { ProjectScope } from '../../sync/projectRemoval'
+import { pickImportMachine } from './localSessions/machinePick'
+import { syncCodexProject } from './localSessions/syncCodexProject'
 import { importLocalTranscript } from './localSessions/importLocalTranscript'
 import { fetchLocalTranscriptSummaries, fetchLocalTranscriptsByIds } from './localSessions/fetchLocalTranscripts'
 import { CODEX_LOCAL_SESSION_SOURCE } from './localSessions/sources'
@@ -535,6 +538,19 @@ export function createCodexDesktopRoutes(options: {
             codexDesktopRunning: codexStatus.running,
             codexClientAvailable: codexStatus.clientAvailable
         } satisfies CodexDesktopStatusResponse)
+    })
+
+    app.post('/projects/sync', async (c) => {
+        const scope = ProjectScope.safeParse(await c.req.json().catch(() => null))
+        if (!scope.success || !scope.data.machineId.trim()) return c.json({ error: 'Invalid project' }, 400)
+        const { directory, machineId } = scope.data
+        const namespace = c.get('namespace')
+        const engine = options.getSyncEngine()
+        const machine = pickImportMachine({ engine, namespace, requestedMachineId: machineId })
+        if (!engine || !machine) return c.json({ error: 'Runner offline' }, 503)
+        const result = await syncCodexProject(options.store, engine, namespace, machine, directory)
+        if (!result) return c.json({ error: 'Project scan unavailable', code: 'project_sync_unavailable' }, 503)
+        return c.json(result)
     })
 
     app.get('/codex/sessions', async (c) => {

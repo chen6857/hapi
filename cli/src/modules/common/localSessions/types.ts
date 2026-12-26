@@ -7,6 +7,7 @@ import type { LocalSessionFlavor, LocalTranscript, LocalTranscriptSummary } from
  */
 
 export type LocalSessionSourceListParams = {
+    projectOnly?: boolean
     cwd: string | null
     /** Null -> summaries only; otherwise transcripts for exactly these ids. */
     sessionIds: string[] | null

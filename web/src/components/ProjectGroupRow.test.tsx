@@ -11,8 +11,9 @@ afterEach(cleanup)
 
 const target = { directory: '/work/proj', machineId: 'mac', sessions: [{ id: 'one' }, { id: 'hidden' }] }
 
-async function openRemoval(active = false) {
+async function openMenu(active = false) {
     const api = {
+        syncProject: vi.fn(async () => ({ imported: 1, skipped: 2, failed: 0 })),
         previewProjectRemoval: vi.fn(async () => target),
         removeProject: vi.fn(async () => {}),
         archiveSession: vi.fn(), disconnectCodex: vi.fn(), deleteSession: vi.fn()
@@ -29,6 +30,20 @@ async function openRemoval(active = false) {
         </QueryClientProvider>
     )
     fireEvent.contextMenu(screen.getByText('proj'), { clientX: 10, clientY: 10 })
+    return api
+}
+
+it('syncs the exact project immediately without a picker or destructive calls', async () => {
+    const api = await openMenu(true)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sync sessions' }))
+    await waitFor(() => expect(api.syncProject).toHaveBeenCalledWith('mac', '/work/proj'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.archiveSession).not.toHaveBeenCalled()
+    expect(api.removeProject).not.toHaveBeenCalled()
+})
+
+async function openRemoval(active = false) {
+    const api = await openMenu(active)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove project' }))
     const modal = await screen.findByRole('dialog')
     await within(modal).findByText(/all 2 HAPI sessions/)

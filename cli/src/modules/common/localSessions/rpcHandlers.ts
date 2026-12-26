@@ -29,7 +29,10 @@ export function registerLocalSessionHandlers(deps: LocalSessionHandlerDeps): voi
                     }
                 }
                 const requestedIds = parsed.data.sessionIds ? new Set(parsed.data.sessionIds) : null
-                const listed = await source.list({ cwd: rawCwd || null, sessionIds: requestedIds ? [...requestedIds] : null })
+                const listed = await source.list({
+                    cwd: rawCwd || null, sessionIds: requestedIds ? [...requestedIds] : null,
+                    ...(parsed.data.projectOnly ? { projectOnly: true } : {})
+                })
                 const sessions = []
                 for (const session of listed) {
                     if (await deps.isSessionWithinWorkspaceRoots(session)) sessions.push(session)
