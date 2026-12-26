@@ -138,7 +138,16 @@ function alignStoredPrefix(stored: KeyEntry[], transcript: KeyEntry[]): number |
     return lastConsumed
 }
 
-// Older desktop imports can be followed by a full CLI replay of the same
+// A CLI resume may replay only the last few imported turns. Require a
+// unique user anchor and tolerate outer whitespace only on the replay copy.
+function cliPrompt(row: StoredMessage): string | null {
+    const content = asRecord(row.content)
+    const body = asRecord(content?.content)
+    if (content?.role !== 'user' || body?.type !== 'text' || typeof body.text !== 'string') return null
+    return body.text.trim() || null
+}
+
+// Older desktop imports can be followed by a full or partial CLI replay of the same
 // turns. Only fold the replay for comparison. Never rewrite stored rows.
 function foldCodexReplay(
     rows: StoredMessage[], stored: KeyEntry[], source: KeyEntry[], id: string
@@ -147,13 +156,31 @@ function foldCodexReplay(
     const boundary = rows.findIndex(row => !row.localId?.startsWith(prefix))
     if (boundary <= 0) return null
     const count = stored.findIndex(k => k.messageIndex >= boundary)
-    if (count < 4 || stored.length < count * 2 || source.length < count) return null
+    if (count < 4 || source.length < count) return null
+    for (let i = 0; i < count; i++) {
+        if (stored[i]!.key !== source[i]!.key) return null
+    }
+
+    let start = 0
+    if (stored[0]!.key !== stored[count]!.key) {
+        const prompt = cliPrompt(rows[stored[count]!.messageIndex]!)
+        if (!prompt) return null
+        for (let i = 0; i < count; i++) {
+            if (cliPrompt(rows[stored[i]!.messageIndex]!) !== prompt) continue
+            if (i === 0 || start !== 0) return null
+            start = i
+        }
+        // The same prompt after the import may be an actual new turn.
+        if (!start || source[count]?.key === stored[start]!.key) return null
+    }
+    const length = count - start
+    if (length < 4 || stored.length < count + length) return null
 
     const replies = new Set<string>()
-    for (let i = 0; i < count; i++) {
-        const original = stored[i]!
+    let prompts = 0
+    for (let i = 0; i < length; i++) {
+        const original = stored[start + i]!
         const replay = stored[count + i]!
-        if (original.key !== source[i]!.key || (i === 0 && original.key !== replay.key)) return null
         const first = rows[original.messageIndex]!
         const second = rows[replay.messageIndex]!
         const role = asRecord(first.content)?.role
@@ -163,16 +190,24 @@ function foldCodexReplay(
                 || !second.localId.endsWith(':agent_message')) return null
             replies.add(original.key)
         } else if (role === 'user') {
-            // Replayed user text can lose attachment markup. The imported
-            // copy already matched the source exactly, including attachments.
+            // Only the legacy full replay tolerates missing attachment markup.
+            if (start > 0) {
+                const prompt = cliPrompt(first)
+                if (!prompt || prompt !== cliPrompt(second)) return null
+            }
+            prompts++
             if (asRecord(asRecord(second.content)?.meta)?.sentFrom !== 'cli'
                 || !second.localId?.match(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i)) return null
         } else return null
     }
+    if (start > 0 && prompts < 2) return null
     if (replies.size < 2 || asRecord(rows[stored[count - 1]!.messageIndex]!.content)?.role !== 'agent') return null
     // Keep replay row positions for tail accounting. Every later message
     // must still pass the normal prefix checks, including past appends.
-    return stored.slice(count).map((entry, i) => i < count ? { ...entry, key: stored[i]!.key } : entry)
+    const replay = stored.slice(count, count + length).map((entry, i) => ({
+        ...entry, key: stored[start + i]!.key
+    }))
+    return stored.slice(0, start).concat(replay, stored.slice(count + length))
 }
 
 export function matchContentPrefix(options: {

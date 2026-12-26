@@ -498,6 +498,46 @@ describe('project-only desktop import followed by CLI replay', () => {
             .toMatchObject({ status: 'ok', deltaStartIndex: 7 })
     })
 
+    // The Runner replayed only the last two turns, with outer whitespace
+    // on the user messages and multiple assistant replies per turn.
+    const suffix = [
+        userContent('ask A'), agentContent('a', 'plan A'), agentContent('b', 'answer A'),
+        userContent('ask B'), agentContent('c', 'plan B'), agentContent('d', 'answer B')
+    ]
+    const desktop = [...start, ...suffix]
+    const partial = [
+        ...desktop.map((c, i) => storedMessage(`codex-desktop:${NATIVE_ID}:${i}`, c)),
+        ...suffix.map((c, i) => c.role === 'user'
+            ? storedMessage(`00000000-0000-4000-8000-00000000000${i}`, userContent(` ${c.content.text}\n`))
+            : storedMessage(`codex:${NATIVE_ID}:${i}:agent_message`, c)),
+        ...live.slice(-2)
+    ]
+    const full = [...desktop, ...next]
+
+    it('recognizes a partial replay before existing live turns and subsequent appends', () => {
+        expect(run(partial, full)).toMatchObject({ status: 'ok', deltaStartIndex: full.length })
+        const growth = [...full, userContent('latest')]
+        expect(run(partial, growth)).toMatchObject({ status: 'ok', deltaStartIndex: full.length })
+        const appended = storedMessage(`codex-desktop:${NATIVE_ID}:${full.length}`, growth.at(-1))
+        expect(run([...partial, appended], growth)).toMatchObject({ status: 'ok', deltaStartIndex: growth.length })
+    })
+
+    it('rejects ambiguous starts, changed content, foreign replay IDs and rewinds', () => {
+        const changed = (at: number, patch: Partial<StoredMessage>) =>
+            partial.map((m, i) => i === at ? { ...m, ...patch } : m)
+        const repeated = userContent('ask A')
+        expect(run(changed(2, { content: repeated }), full.map((m, i) => i === 2 ? repeated : m)).status)
+            .toBe('transcript_diverged')
+        for (const i of [0, 10, 11, 13, 15, 16, 17]) {
+            const replacement = [11, 15, 17].includes(i) ? agentContent('x', 'edited') : userContent('edited')
+            expect(run(changed(i, { content: replacement }), full).status).toBe('transcript_diverged')
+        }
+        expect(run(changed(11, { localId: 'codex:other:a:agent_message' }), full).status).toBe('transcript_diverged')
+        expect(run(partial, full.slice(0, -1)).status).toBe('transcript_diverged')
+        expect(run(partial, full, 'other').status).toBe('transcript_diverged')
+        expect(run(partial, [...desktop, ...suffix, ...next]).status).toBe('transcript_diverged')
+    })
+
     it('rejects different owners, unproven replay, altered answers, edits and rewinds', () => {
         expect(run(rows, source, 'other').status).toBe('transcript_diverged')
         for (const i of [0, 4, 5, 7]) {
