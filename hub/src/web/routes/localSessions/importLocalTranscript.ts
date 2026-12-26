@@ -6,6 +6,7 @@ import type { LocalTranscript } from '@hapi/protocol/localTranscript'
 import type { Machine, SyncEngine } from '../../../sync/syncEngine'
 import type { Store, StoredMessage, StoredSession } from '../../../store'
 import { ImportedMessageConflictError } from '../../../store/messages'
+import { projectSyncTarget } from './projectSyncTarget'
 import { matchAnchored } from './matchAnchored'
 import { collectImportCandidates, matchContentPrefix } from './matchContentPrefix'
 import type { HubLocalSessionSource } from './sources'
@@ -36,7 +37,7 @@ export type LocalImportOutcome = {
 }
 
 export type LocalImportRequestContext = {
-    createOnly?: boolean
+    projectSync?: { cwd: string; expectedId: string | null }
     launch?: LocalImportLaunchConfig
     /** Extra metadata from the request body (Codex preferredPermissionMode). */
     requestMetadata?: Record<string, unknown>
@@ -307,13 +308,21 @@ export function runLocalImportSync(options: {
             let delta: LocalTranscript['messages']
             if (source.match.strategy === 'contentPrefix') {
                 const candidates = collectImportCandidates(store, namespace, () => engine)
-                // Recheck after acquiring the native thread lock. Project sync must
-                // never append to, reconfigure or revive an existing Hub session.
-                if (request.createOnly && (target || candidates.some(({ metadata }) =>
-                    (!metadata?.machineId || metadata.machineId === machine.id)
-                    && source.nativeIdKeys.some(key => metadata?.[key] === transcript.id)
-                ))) {
-                    return { sessionId: transcript.id, action: 'unchanged' }
+                // Repeat the scope and liveness check under the per-thread lock.
+                const sync = request.projectSync
+                if (sync) {
+                    const check = projectSyncTarget(candidates, engine, machine.id, sync.cwd, transcript.id)
+                    if (check.kind === 'busy') return {
+                        sessionId: transcript.id, error: { code: 'session_active', message: 'Busy' }
+                    }
+                    if (check.kind === 'skip') return { sessionId: transcript.id, action: 'unchanged' }
+                    if (check.kind === 'conflict' || transcript.cwd !== sync.cwd
+                        || (sync.expectedId && (check.kind !== 'existing' || check.sessionId !== sync.expectedId))) {
+                        return { sessionId: transcript.id, error: { code: 'transcript_diverged', message: 'Target changed' } }
+                    }
+                    if (check.kind === 'existing' && sync.expectedId === null) {
+                        return { sessionId: transcript.id, action: 'unchanged' }
+                    }
                 }
                 const result = matchContentPrefix({
                     candidates,
@@ -335,6 +344,9 @@ export function runLocalImportSync(options: {
                         hapiSessionId: result.targetSessionId,
                         error: { code: 'transcript_diverged', message: result.message }
                     }, 'diverged')
+                }
+                if (sync && result.targetSessionId !== sync.expectedId) {
+                    return { sessionId: transcript.id, error: { code: 'transcript_diverged', message: 'Target changed' } }
                 }
                 if (result.targetSessionId) {
                     const resolved = store.sessions.getSessionByNamespace(result.targetSessionId, namespace)
@@ -366,6 +378,10 @@ export function runLocalImportSync(options: {
                     }, match.status === 'already_in_hapi' ? 'failed' : 'diverged')
                 }
                 delta = match.delta
+            }
+
+            if (request.projectSync && target && !delta.length) {
+                return { sessionId: transcript.id, action: 'unchanged', appended: 0 }
             }
 
             // R6: never interleave into a live session.
@@ -428,6 +444,12 @@ export function runLocalImportSync(options: {
                         message.createdAt ?? importedAt
                     )
                     if (result.inserted) appended.push(result.message)
+                }
+
+                // Keep the original title, fork provenance, history locators and
+                // launch settings untouched when only appending Codex messages.
+                if (request.projectSync && !created) {
+                    return { hapiSessionId: stored.id, appended, action: appended.length ? 'updated' as const : 'unchanged' as const }
                 }
 
                 const persistedLocalIds = new Set(store.messages.getAllMessages(stored.id)

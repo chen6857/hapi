@@ -392,10 +392,16 @@ fun SessionListScreen(
                     scope.launch {
                         val message = try {
                             val result = viewModel.syncProject(project.machine, project.directory)
-                            if (result.failed == 0 && result.imported == 0) {
+                            if (result.failed == 0 && result.imported == 0 && result.updated == 0 &&
+                                result.busy == 0 && result.conflicts == 0
+                            ) {
                                 context.getString(R.string.sync_project_empty)
                             } else {
-                                context.getString(R.string.sync_project_result, result.imported, result.skipped, result.failed)
+                                context.getString(
+                                    R.string.sync_project_result,
+                                    result.imported, result.updated, result.appended, result.skipped,
+                                    result.busy, result.conflicts, result.failed,
+                                )
                             }
                         } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
                             throw cancel

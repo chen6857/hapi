@@ -4,12 +4,16 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError, type ApiClient } from '@/api/client'
 import type { SessionSummary } from '@/types/api'
 import { I18nProvider } from '@/lib/i18n-context'
-import { ToastProvider } from '@/lib/toast-context'
+import { ToastProvider, useToast } from '@/lib/toast-context'
 import { ProjectGroupRow } from './ProjectGroupRow'
 
 afterEach(cleanup)
 
 const target = { directory: '/work/proj', machineId: 'mac', sessions: [{ id: 'one' }, { id: 'hidden' }] }
+
+function LastToast() {
+    return <output>{useToast().toasts.at(-1)?.body}</output>
+}
 
 async function openMenu(active = false) {
     const api = {
@@ -22,6 +26,7 @@ async function openMenu(active = false) {
     render(
         <QueryClientProvider client={new QueryClient()}>
             <ToastProvider>
+                <LastToast />
                 <I18nProvider>
                     <ProjectGroupRow className="" displayName="proj" directory={target.directory}
                         sessions={[row]} api={api as unknown as ApiClient}>proj</ProjectGroupRow>
@@ -40,6 +45,14 @@ it('syncs the exact project immediately without a picker or destructive calls', 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.archiveSession).not.toHaveBeenCalled()
     expect(api.removeProject).not.toHaveBeenCalled()
+})
+
+it('reports appended messages even when no new session was created', async () => {
+    const api = await openMenu()
+    const stats = { imported: 0, updated: 1, appended: 4, busy: 2, conflicts: 1, skipped: 0, failed: 0 }
+    api.syncProject.mockResolvedValueOnce(stats)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sync sessions' }))
+    expect(await screen.findByText(/updated 1, messages appended 4.*busy 2, conflicts 1/)).toBeTruthy()
 })
 
 async function openRemoval(active = false) {

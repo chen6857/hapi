@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
 import { Store } from '../../store'
-import type { Machine, SyncEngine } from '../../sync/syncEngine'
+import { type Machine, SyncEngine } from '../../sync/syncEngine'
+import { RpcRegistry } from '../../socket/rpcRegistry'
+import { syncCodexProject } from './localSessions/syncCodexProject'
 import type { LocalTranscript } from '@hapi/protocol/localTranscript'
 import type { WebAppEnv } from '../middleware/auth'
 import { createCodexDesktopRoutes, importSelectedCodexSessions, type CodexImportedMessageContent } from './codexDesktop'
@@ -158,27 +160,86 @@ describe('Codex generic import', () => {
         for (const store of stores.splice(0)) store.close()
     })
 
-    it('only imports missing threads, including on concurrent project syncs', async () => {
+    it('preserves offline session identity and skips live, queued, archived and fork-only matches', async () => {
+        const store = new Store(':memory:')
+        stores.push(store)
+        const engine = new SyncEngine(store, {} as never, new RpcRegistry(), { broadcast() {} } as never)
+        const mac = machine('mac', [], ['codex-project-incremental'])
+        const cwd = '/work/project'
+        const ids = ['offline', 'online', 'queued', 'archived', 'fork', 'wrong-path', 'pending']
+        const extra = { projectTurn: 'idle' }
+        try {
+            const sessions = ids.map(id => engine.getOrCreateSession(id, {
+                path: id === 'wrong-path' ? '/work/other' : cwd,
+                host: 'mac', machineId: 'mac', flavor: 'codex', name: 'Keep this title',
+                codexSessionId: id === 'fork' ? 'child' : id, codexSourceSessionId: id,
+                lifecycleState: id === 'archived' ? 'archived' : 'imported',
+                ...(id === 'pending' ? { codexResumePending: {
+                    machineId: 'mac', nativeSessionId: id, startedAt: Date.now()
+                } } : {})
+            }, null, 'default'))
+            engine.handleSessionAlive({ sid: sessions[1]!.id, time: Date.now(), mode: 'remote' })
+            store.messages.addMessage(sessions[2]!.id, { role: 'user' }, 'queued', Date.now() + 60000)
+            const original = sessions.map(s => store.messages.getAllMessages(s.id))
+            const fetched: string[] = []
+            engine.listLocalSessionsForMachine = async (_, params) => {
+                if (!params.sessionIds) return { success: true, sessions: ids.map(id => ({
+                    ...fixtureSummary(), cwd, id, extra
+                })) }
+                fetched.push(...params.sessionIds)
+                return { success: true, sessions: params.sessionIds.map(id => ({
+                    ...fixtureTranscript(), cwd, id, extra
+                })) }
+            }
+            const sync = () => syncCodexProject(store, engine, 'default', mac, cwd)
+            expect(await sync()).toEqual({ imported: 0, updated: 1, appended: 2, busy: 3, skipped: 3, failed: 0, conflicts: 0 })
+            expect(fetched).toEqual(['offline'])
+            expect(await sync()).toMatchObject({ updated: 0, appended: 0, skipped: 4 })
+            expect(store.messages.getAllMessages(sessions[0]!.id)).toHaveLength(2)
+            expect(engine.getSession(sessions[0]!.id)?.metadata?.name).toBe('Keep this title')
+            for (let i = 1; i < ids.length; i++) {
+                expect(store.messages.getAllMessages(sessions[i]!.id)).toEqual(original[i]!)
+            }
+        } finally {
+            engine.stop()
+        }
+    })
+
+    it('syncs only exact project histories and serializes concurrent imports and appends', async () => {
         const store = new Store(':memory:')
         stores.push(store)
         const engine = createImportSyncEngine(store, [
-            machine('mac', [], ['codex-project-sync']), machine('old'),
+            machine('mac', [], ['codex-project-incremental']), machine('old', [], ['codex-project-sync']),
             { ...machine('foreign'), namespace: 'other' }
         ])
         const cwd = '/work/project'
+        let busy = false
+        let duringRead = false
+        let localBusy = false
+        let changed = false
+        const transcript = fixtureTranscript()
+        engine.isCodexProjectSyncBusy = () => busy
+        const extra = { projectTurn: 'idle' }
+        const counters = { updated: 0, appended: 0, busy: 0, conflicts: 0 }
         const batches: string[][] = []
         engine.listLocalSessionsForMachine = async (id, params) => {
             expect(id).toBe('mac')
             expect(params.projectOnly).toBe(true)
             expect(params.cwd).toBe(cwd)
-            const summary = { ...fixtureSummary(), cwd }
+            const summary = { ...fixtureSummary(), cwd, extra }
             if (!params.sessionIds) return { success: true, sessions: [
                 summary, summary, { ...summary, cwd: cwd + '/sub', id: 'nested' },
                 { ...summary, id: 'moved' }, { ...summary, id: 'gone' }
             ] }
+            if (duringRead) busy = true
             batches.push(params.sessionIds)
             return { success: true, sessions: [
-                { ...fixtureTranscript(), cwd }, { ...fixtureTranscript(), cwd: '/wrong', id: 'moved' }
+                {
+                    ...transcript, cwd,
+                    extra: localBusy ? { projectTurn: 'busy' } : extra,
+                    modifiedAt: changed ? 2 : transcript.modifiedAt
+                },
+                { ...fixtureTranscript(), cwd: '/wrong', id: 'moved' }
             ] }
         }
         const app = harnessApp(store, engine)
@@ -190,14 +251,52 @@ describe('Codex generic import', () => {
         expect((await sync('old')).status).toBe(503)
         expect((await sync('')).status).toBe(400)
         const results = await Promise.all([sync(), sync()].map(async r => (await r).json()))
-        expect(results).toContainEqual({ imported: 1, skipped: 0, failed: 2 })
-        expect(results).toContainEqual({ imported: 0, skipped: 1, failed: 2 })
+        expect(results).toContainEqual({ ...counters, imported: 1, skipped: 0, failed: 2 })
+        expect(results).toContainEqual({ ...counters, imported: 0, skipped: 1, failed: 2 })
         const initial = store.sessions.getSessionsByNamespace('default')
         expect(initial).toHaveLength(1)
         expect(initial[0]?.active).toBeFalsy()
-        expect(await (await sync()).json()).toEqual({ imported: 0, skipped: 1, failed: 2 })
-        expect(batches.at(-1)).toEqual(['moved', 'gone'])
+        expect(await (await sync()).json()).toEqual({ ...counters, imported: 0, skipped: 1, failed: 2 })
+        expect(batches.at(-1)).toEqual([CODex_SESSION_ID, 'moved', 'gone'])
         expect(store.sessions.getSessionsByNamespace('default')).toEqual(initial)
+        const id = initial[0]!.id
+        const read = () => store.messages.getAllMessages(id)
+        const prefix = read()
+        expect(prefix).toHaveLength(2)
+        transcript.messages.push(
+            { id: 'codex-desktop:thread:2', content: codexUserMessage('next question') },
+            { id: 'codex-desktop:thread:3', content: codexAgentMessage('answer', 'assistant-2') }
+        )
+        const run = async () => (await sync()).json()
+        busy = true
+        expect(await run()).toMatchObject({ busy: 1, updated: 0 })
+        expect(batches.at(-1)).toEqual(['moved', 'gone'])
+        busy = false
+        duringRead = true
+        expect(await run()).toMatchObject({ busy: 1, updated: 0 })
+        busy = duringRead = false
+        localBusy = true
+        expect(await run()).toMatchObject({ busy: 1, updated: 0 })
+        localBusy = false
+        changed = true
+        expect(await run()).toMatchObject({ busy: 1, updated: 0 })
+        changed = false
+        expect(read()).toEqual(prefix)
+        const concurrent = await Promise.all([run(), run()])
+        expect(concurrent).toContainEqual({ ...counters, imported: 0, skipped: 0, failed: 2, updated: 1, appended: 2 })
+        expect(concurrent).toContainEqual({ ...counters, imported: 0, skipped: 1, failed: 2 })
+        const latest = read()
+        expect(latest).toHaveLength(4)
+        expect(latest.slice(0, 2)).toEqual(prefix)
+        expect(latest.slice(2).map(m => m.content)).toEqual(transcript.messages.slice(2).map(m => m.content))
+        expect(await run()).toMatchObject({ updated: 0, appended: 0, skipped: 1 })
+        transcript.messages[0]!.content = codexUserMessage('history rewritten')
+        expect(await run()).toMatchObject({ conflicts: 1, updated: 0, appended: 0 })
+        transcript.messages.splice(0, 4, ...fixtureTranscript().messages)
+        expect(await run()).toMatchObject({ conflicts: 1, updated: 0, appended: 0 })
+        expect(read()).toEqual(latest)
+        expect(store.sessions.getSessionsByNamespace('default')).toHaveLength(1)
+        expect(store.sessions.getSessionByNamespace(id, 'default')!.metadata).toEqual(initial[0]!.metadata)
     })
 
     it('never reads the hub\'s own CODEX_HOME', async () => {

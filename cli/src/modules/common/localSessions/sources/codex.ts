@@ -1,4 +1,3 @@
-import type { LocalTranscript, LocalTranscriptSummary } from '@hapi/protocol/localTranscript'
 import { codexToTranscript, codexToTranscriptSummary } from '@hapi/protocol/localTranscript'
 import type { CodexLocalSessionSummary, CodexLocalSessionWithMessages } from '@hapi/protocol/localTranscript'
 import { listLocalCodexSessionSummaries, listLocalCodexSessionsWithMessagesByIds } from '../../codexSessions'
@@ -18,6 +17,11 @@ export const codexLocalSessionSource: CliLocalSessionSource = {
             ? listLocalCodexSessionsWithMessagesByIds(new Set(sessionIds))
             : listLocalCodexSessionSummaries(projectOnly ? Infinity : undefined)
         const scoped = projectOnly ? sessions.filter(session => session.cwd === cwd) : sessions
-        return scoped.map((session) => toItem(session)) as Array<LocalTranscriptSummary | LocalTranscript>
+        return scoped.map((session) => {
+            if (!projectOnly) return toItem(session)
+            // Never transmit a partial turn as importable history.
+            const row = session.turnInProgress ? codexToTranscriptSummary(session) : toItem(session)
+            return { ...row, extra: { ...row.extra, projectTurn: session.turnInProgress ? 'busy' : 'idle' } }
+        })
     }
 }

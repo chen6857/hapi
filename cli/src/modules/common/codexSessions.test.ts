@@ -44,6 +44,35 @@ describe('archiveLocalCodexSession', () => {
         rmSync(root, { recursive: true, force: true })
     })
 
+    it('excludes unfinished turns from full project history until a terminal event', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'codex-turn-'))
+        process.env.CODEX_HOME = root
+        try {
+            mkdirSync(join(root, 'sessions'))
+            const file = join(root, 'sessions', 'rollout-turn.jsonl')
+            const lines = [
+                { type: 'session_meta', payload: { id: 'thread', cwd: '/proj' } },
+                { type: 'event_msg', payload: { type: 'task_started' } },
+                responseUserLine('hello')
+            ]
+            const read = async () => {
+                writeFileSync(file, lines.map(line => JSON.stringify(line)).join('\n'))
+                return (await codexLocalSessionSource.list({
+                    cwd: '/proj', sessionIds: ['thread'], projectOnly: true
+                }))[0]!
+            }
+            const busy = await read()
+            expect(busy.extra?.projectTurn).toBe('busy')
+            expect(busy).not.toHaveProperty('messages')
+            lines.push({ type: 'event_msg', payload: { type: 'task_complete' } })
+            const idle = await read()
+            expect(idle.extra?.projectTurn).toBe('idle')
+            expect(idle).toHaveProperty('messages')
+        } finally {
+            rmSync(root, { recursive: true, force: true })
+        }
+    })
+
     it('project scan finds old threads beyond 200 without including archived or nested sessions', async () => {
         const root = mkdtempSync(join(tmpdir(), 'codex-project-'))
         process.env.CODEX_HOME = root

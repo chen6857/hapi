@@ -3446,6 +3446,17 @@ export class SyncEngine {
         await this.rpcGateway.denyPermission(sessionId, requestId, decision)
     }
 
+    isCodexProjectSyncBusy(id: string): boolean {
+        const s = this.getSession(id)
+        // Inactive, disconnected Codex sessions can retain a stale "running"
+        // lifecycle. Use the transport and actual pending work for liveness.
+        return !s || s.active || s.thinking || Boolean(s.derivedToolWork || s.backgroundTaskCount
+            || s.metadata?.codexResumePending || this.getPrimaryAttachedJob(id)
+            || this.archiveRequests.has(id) || this.resumeTails.has(id) || this.historyActionsInFlight.has(id)
+            || Object.keys(s.agentState?.requests ?? {}).length
+            || this.store.messages.getUninvokedLocalMessages(id).length)
+    }
+
     async disconnectCodex(sessionId: string, generation: string): Promise<boolean> {
         const session = this.getSession(sessionId)
         if (!session?.active || session.metadata?.flavor !== 'codex'

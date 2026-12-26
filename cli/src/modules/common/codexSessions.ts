@@ -31,6 +31,7 @@ export type LocalCodexSessionSummary = {
     originator?: string | null
     cliVersion?: string | null
     source?: string | null
+    turnInProgress?: boolean
     threadSource?: string | null
     forkedFromId?: string | null
 }
@@ -337,13 +338,34 @@ function readInheritedCodexRecords(meta: Record<string, unknown> | null, seen = 
         .filter((record) => typeof record.ordinal === 'number' && record.ordinal < (end as number))
 }
 
+// A desktop window can hold the writer lock while idle. Check actual turn
+// boundaries instead of opening a thread or trying to acquire its lock.
+function unfinishedTurn(lines: string[]): boolean {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i]!
+        if (!/task_started|task_complete|turn_aborted|task_failed/.test(line)) continue
+        try {
+            const record = asRecord(JSON.parse(line))
+            if (record?.type !== 'event_msg') continue
+            const type = asRecord(record.payload)?.type
+            if (type === 'task_started') return true
+            if (type === 'task_complete' || type === 'turn_aborted' || type === 'task_failed') return false
+        } catch { continue }
+    }
+    return false
+}
+
 function parseCodexLocalSession(
     filePath: string,
     includeMessages: boolean,
     sessionIndexTitles = new Map<string, CodexSessionIndexTitle>()
 ): LocalCodexSessionWithMessages | LocalCodexSessionSummary | null {
     let content: string
-    try { content = readFileSync(filePath, 'utf-8') } catch { return null }
+    let beforeRead: number
+    try {
+        beforeRead = statSync(filePath).mtimeMs
+        content = readFileSync(filePath, 'utf-8')
+    } catch { return null }
     const lines = content.split(/\r?\n/).filter(Boolean)
     const headLines = lines.slice(0, 200)
     let sessionId: string | null = null
@@ -409,6 +431,7 @@ function parseCodexLocalSession(
     try { modifiedAt = statSync(filePath).mtimeMs } catch {}
     const summary = {
         id: sessionId,
+        ...(modifiedAt !== beforeRead || unfinishedTurn(lines) ? { turnInProgress: true } : {}),
         title: getCodexSessionTitle(cwd, sessionId, sessionIndexTitle, changedTitle, firstUserMessage),
         lastUserMessage,
         cwd,
